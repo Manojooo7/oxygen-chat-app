@@ -262,9 +262,12 @@ export function Chat({
     onError: (error) => {
       console.log('[Chat onError] Error occurred:', error);
 
-      // Only show toast for explicit ChatSDKError (backend validation errors)
-      // Other errors (network, schema validation) are handled silently or in message parts
-      if (error instanceof ChatSDKError) {
+      // Toast once per failure: the resume attempts that follow a failed
+      // request (streamBrokeRef already set) fail the same way.
+      if (streamBrokeRef.current) {
+        console.warn('[Chat onError] Resume attempt failed:', error.message);
+      } else if (error instanceof ChatSDKError) {
+        // Explicit ChatSDKError: backend validation errors, or offline
         toast({
           type: 'error',
           description: error.message,
@@ -362,6 +365,9 @@ export function Chat({
           isReadonly={isReadonly}
           selectedModelId={initialChatModel}
           feedback={feedback}
+          sendFailed={
+            interrupted && status !== 'streaming' && status !== 'submitted'
+          }
         />
 
         <div className="sticky bottom-0 z-1 mx-auto flex w-full max-w-4xl flex-col gap-2 border-t-0 bg-background px-2 pb-3 md:px-4 md:pb-4">

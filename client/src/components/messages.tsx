@@ -58,6 +58,8 @@ interface MessagesProps {
   isReadonly: boolean;
   selectedModelId: string;
   feedback?: FeedbackMap;
+  // The last request failed ("Response interrupted" is showing).
+  sendFailed?: boolean;
 }
 
 function PureMessages({
@@ -70,6 +72,7 @@ function PureMessages({
   isReadonly,
   selectedModelId,
   feedback = {},
+  sendFailed = false,
 }: MessagesProps) {
   const {
     containerRef: messagesContainerRef,
@@ -173,6 +176,11 @@ function PureMessages({
                 isLoading={
                   status === 'streaming' && messages.length - 1 === index
                 }
+                choiceRetry={
+                  sendFailed &&
+                  index === messages.length - 2 &&
+                  messages[messages.length - 1].role === 'user'
+                }
                 setMessages={setMessages}
                 addToolApprovalResponse={addToolApprovalResponse}
                 sendMessage={sendMessage}
@@ -221,6 +229,7 @@ export const Messages = memo(PureMessages, (prevProps, nextProps) => {
   }
 
   if (prevProps.selectedModelId !== nextProps.selectedModelId) return false;
+  if (prevProps.sendFailed !== nextProps.sendFailed) return false;
   if (prevProps.messages.length !== nextProps.messages.length) return false;
   if (!equal(prevProps.messages, nextProps.messages)) return false;
   if (!equal(prevProps.feedback, nextProps.feedback)) return false;
