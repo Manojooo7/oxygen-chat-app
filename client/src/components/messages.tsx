@@ -177,9 +177,10 @@ function PureMessages({
                   status === 'streaming' && messages.length - 1 === index
                 }
                 choiceRetry={
+                  // The form sits right before the failed answer (which may
+                  // be followed by an error-only reply).
                   sendFailed &&
-                  index === messages.length - 2 &&
-                  messages[messages.length - 1].role === 'user'
+                  index === messages.map((m) => m.role).lastIndexOf('user') - 1
                 }
                 setMessages={setMessages}
                 addToolApprovalResponse={addToolApprovalResponse}

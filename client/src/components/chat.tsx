@@ -27,6 +27,18 @@ import { softNavigateToChatId } from '@/lib/navigation';
 import { useAppConfig } from '@/contexts/AppConfigContext';
 import { Greeting } from './greeting';
 import { Button } from '@/components/ui/button';
+import { deleteTrailingMessages } from '@/lib/actions';
+
+// When the agent is unreachable before any text, the server falls back to
+// generateText; if that fails too it ends the stream normally with a reply
+// holding only data-error parts. Treat that as a failed send (ISS-05/08).
+const isErrorOnlyReply = (m?: ChatMessage) =>
+  m?.role === 'assistant' &&
+  m.parts.some((p) => p.type === 'data-error') &&
+  !m.parts.some(
+    (p) =>
+      p.type === 'text' || p.type === 'reasoning' || p.type.startsWith('tool-'),
+  );
 
 export function Chat({
   id,
@@ -255,7 +267,9 @@ export function Chat({
         }
         // A resume that finds no stream ends with isError=false, so use the
         // flag from the original failure rather than shouldResume.
-        if (streamBrokeRef.current) setInterrupted(true);
+        if (streamBrokeRef.current || isErrorOnlyReply(lastMessage)) {
+          setInterrupted(true);
+        }
         fetchChatHistory();
       }
     },
@@ -384,8 +398,15 @@ export function Chat({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => {
+                onClick={async () => {
                   setInterrupted(false);
+                  // Drop a saved error reply from the history before retrying
+                  const last = messages.at(-1);
+                  if (last?.role === 'assistant') {
+                    await deleteTrailingMessages({ messageId: last.id }).catch(
+                      () => {},
+                    );
+                  }
                   regenerate();
                 }}
               >

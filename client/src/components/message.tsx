@@ -44,6 +44,7 @@ import {
 import { Streamdown } from 'streamdown';
 import { useApproval } from '@/hooks/use-approval';
 import { ChoiceForm, extractChoices } from './choice-form';
+import { deleteTrailingMessages } from '@/lib/actions';
 
 // Oxygen: every function-call card starts collapsed (this app is Oxygen only)
 const isOxygenTool = (_toolName: string, _input: unknown): boolean => true;
@@ -247,9 +248,21 @@ const PurePreviewMessage = ({
                         disabled={
                           !(isLatest || choiceRetry) || isLoading || isReadonly
                         }
-                        onSubmit={(t) => {
-                          // Replace the failed answer instead of adding another
-                          if (choiceRetry) setMessages((m) => m.slice(0, -1));
+                        onSubmit={async (t) => {
+                          if (choiceRetry) {
+                            // Replace the failed answer (and any error reply)
+                            // instead of adding another, in the saved history too.
+                            const i = allMessages.findIndex(
+                              (m) => m.id === message.id,
+                            );
+                            const failed = allMessages[i + 1];
+                            if (failed) {
+                              await deleteTrailingMessages({
+                                messageId: failed.id,
+                              }).catch(() => {});
+                            }
+                            setMessages((m) => m.slice(0, i + 1));
+                          }
                           sendMessage({
                             role: 'user' as const,
                             parts: [{ type: 'text', text: t }],

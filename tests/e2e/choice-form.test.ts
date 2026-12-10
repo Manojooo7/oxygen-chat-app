@@ -54,4 +54,35 @@ test.describe('Oxygen ChoiceForm', () => {
     await expect(page.getByTestId('message-user')).toHaveCount(2);
     await expect(page.getByTestId('response-interrupted')).toHaveCount(0);
   });
+
+  test('agent unreachable for the answer: Retry banner, form unlocks, failed answer dropped (ISS-08)', async ({
+    page,
+  }) => {
+    const chatPage = new ChatPage(page);
+    await chatPage.createNewChat();
+    await chatPage.sendUserMessage('Trigger choice form');
+    await chatPage.isGenerationComplete();
+
+    // The mock agent fails for P18-49 (stream and fallback): error-only reply.
+    const form = page.getByTestId('choice-form');
+    await form.getByLabel('P18-49').check();
+    await form.getByRole('button', { name: 'Start' }).click();
+    await expect(page.getByTestId('response-interrupted')).toBeVisible({
+      timeout: 60_000,
+    });
+    const start = form.getByRole('button', { name: 'Start' });
+    await expect(start).toBeEnabled();
+    await expect(form.getByLabel('P18-49')).toBeChecked();
+
+    // Resend with P2+: it only succeeds if the failed P18-49 answer is gone
+    // from the conversation (the mock would fail again otherwise).
+    await form.getByLabel('P2+').check();
+    await start.click();
+    await chatPage.isGenerationComplete();
+    await expect(page.getByTestId('response-interrupted')).toHaveCount(0);
+    const users = page.getByTestId('message-user');
+    await expect(users).toHaveCount(2);
+    await expect(users.last()).toContainText('Pick a demo P2+');
+    await expect(page.getByText('Pick a demo P18-49')).toHaveCount(0);
+  });
 });
