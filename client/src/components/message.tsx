@@ -140,7 +140,8 @@ const PurePreviewMessage = ({
           'justify-start': message.role === 'assistant',
         })}
       >
-        {partSegments.length === 0 &&
+        {isLoading &&
+          partSegments.length === 0 &&
           errorParts.length === 0 &&
           message.role === 'assistant' && <AwaitingResponseMessage />}
 

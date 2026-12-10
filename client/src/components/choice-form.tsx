@@ -36,14 +36,40 @@ export function extractChoices(raw: string): {
   const body = raw.slice(i + START.length, end).trim();
   const text = (raw.slice(0, i) + raw.slice(end + 2)).trim();
   try {
-    const spec = JSON.parse(body) as ChoiceSpec;
-    if (!Array.isArray(spec.groups) || spec.groups.length === 0) {
-      return { text, spec: null };
-    }
-    return { text, spec };
+    const spec: unknown = JSON.parse(body);
+    return { text, spec: isChoiceSpec(spec) ? spec : null };
   } catch {
     return { text, spec: null };
   }
+}
+
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const isOptStr = (v: unknown) => v === undefined || isStr(v);
+
+// The spec comes from model output, so check its shape before rendering:
+// a group without options would otherwise crash the whole chat.
+function isChoiceSpec(v: unknown): v is ChoiceSpec {
+  const s = v as ChoiceSpec | null;
+  return (
+    typeof s === 'object' &&
+    s !== null &&
+    isOptStr(s.submit) &&
+    Array.isArray(s.groups) &&
+    s.groups.length > 0 &&
+    s.groups.every(
+      (g) =>
+        typeof g === 'object' &&
+        g !== null &&
+        isStr(g.id) &&
+        isStr(g.label) &&
+        Array.isArray(g.options) &&
+        g.options.length > 0 &&
+        g.options.every(isStr) &&
+        isOptStr(g.default) &&
+        isOptStr(g.textWhen) &&
+        isOptStr(g.textPlaceholder),
+    )
+  );
 }
 
 export function ChoiceForm({
