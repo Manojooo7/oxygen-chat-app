@@ -41,7 +41,10 @@ const PORT =
 // CORS configuration
 app.use(
   cors({
-    origin: isDevelopment ? 'http://localhost:3000' : true,
+    // Oxygen (ISS-12): the browser always calls the API from the page's own
+    // origin (Databricks Apps URL, or :8000 / :3000 locally), so production
+    // allows no cross-origin access. `true` echoed any site with credentials.
+    origin: isDevelopment ? 'http://localhost:3000' : false,
     credentials: true,
   }),
 );

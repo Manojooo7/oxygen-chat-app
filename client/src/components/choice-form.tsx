@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -89,6 +89,11 @@ export function ChoiceForm({
   const [extra, setExtra] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
   const locked = disabled || sent;
+  // Re-enabled after a failed send (ISS-08): allow another submit, keeping
+  // the selections in `values` / `extra`.
+  useEffect(() => {
+    if (!disabled) setSent(false);
+  }, [disabled]);
 
   const submit = () => {
     const lines = spec.groups.map((g) => {

@@ -44,6 +44,7 @@ import {
 import { Streamdown } from 'streamdown';
 import { useApproval } from '@/hooks/use-approval';
 import { ChoiceForm, extractChoices } from './choice-form';
+import { deleteTrailingMessages } from '@/lib/actions';
 
 // Oxygen: every function-call card starts collapsed (this app is Oxygen only)
 const isOxygenTool = (_toolName: string, _input: unknown): boolean => true;
@@ -59,6 +60,7 @@ const PurePreviewMessage = ({
   isReadonly,
   requiresScrollPadding,
   initialFeedback,
+  choiceRetry = false,
 }: {
   message: ChatMessage;
   allMessages: ChatMessage[];
@@ -70,6 +72,8 @@ const PurePreviewMessage = ({
   isReadonly: boolean;
   requiresScrollPadding: boolean;
   initialFeedback?: Feedback;
+  // The answer sent from this message's ChoiceForm failed: re-enable the form.
+  choiceRetry?: boolean;
 }) => {
   const [mode, setMode] = useState<'view' | 'edit'>('view');
   const [showErrors, setShowErrors] = useState(false);
@@ -241,13 +245,29 @@ const PurePreviewMessage = ({
                     {choiceSpec && (
                       <ChoiceForm
                         spec={choiceSpec}
-                        disabled={!isLatest || isLoading || isReadonly}
-                        onSubmit={(t) =>
+                        disabled={
+                          !(isLatest || choiceRetry) || isLoading || isReadonly
+                        }
+                        onSubmit={async (t) => {
+                          if (choiceRetry) {
+                            // Replace the failed answer (and any error reply)
+                            // instead of adding another, in the saved history too.
+                            const i = allMessages.findIndex(
+                              (m) => m.id === message.id,
+                            );
+                            const failed = allMessages[i + 1];
+                            if (failed) {
+                              await deleteTrailingMessages({
+                                messageId: failed.id,
+                              }).catch(() => {});
+                            }
+                            setMessages((m) => m.slice(0, i + 1));
+                          }
                           sendMessage({
                             role: 'user' as const,
                             parts: [{ type: 'text', text: t }],
-                          })
-                        }
+                          });
+                        }}
                       />
                     )}
                   </div>
@@ -349,6 +369,7 @@ export const PreviewMessage = memo(
     if (prevProps.message.id !== nextProps.message.id) return false;
     if (prevProps.requiresScrollPadding !== nextProps.requiresScrollPadding)
       return false;
+    if (prevProps.choiceRetry !== nextProps.choiceRetry) return false;
     if (!equal(prevProps.message.parts, nextProps.message.parts)) return false;
     if (
       prevProps.initialFeedback?.feedbackType !==
@@ -478,7 +499,12 @@ const ToolPartRenderer = ({
       key={isOxygenTool(toolName, input) ? 'oxygen' : 'std'}
       defaultOpen={!isOxygenTool(toolName, input)}
     >
-      <ToolHeader type={toolName} state={effectiveState} />
+      <ToolHeader
+        type={toolName}
+        state={effectiveState}
+        toolCallId={toolCallId}
+        live={isLoading}
+      />
       <ToolContent>
         <ToolInput input={input} />
         {state === 'output-available' && (

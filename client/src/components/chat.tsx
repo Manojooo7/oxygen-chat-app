@@ -27,6 +27,18 @@ import { softNavigateToChatId } from '@/lib/navigation';
 import { useAppConfig } from '@/contexts/AppConfigContext';
 import { Greeting } from './greeting';
 import { Button } from '@/components/ui/button';
+import { deleteTrailingMessages } from '@/lib/actions';
+
+// When the agent is unreachable before any text, the server falls back to
+// generateText; if that fails too it ends the stream normally with a reply
+// holding only data-error parts. Treat that as a failed send (ISS-05/08).
+const isErrorOnlyReply = (m?: ChatMessage) =>
+  m?.role === 'assistant' &&
+  m.parts.some((p) => p.type === 'data-error') &&
+  !m.parts.some(
+    (p) =>
+      p.type === 'text' || p.type === 'reasoning' || p.type.startsWith('tool-'),
+  );
 
 export function Chat({
   id,
@@ -255,16 +267,21 @@ export function Chat({
         }
         // A resume that finds no stream ends with isError=false, so use the
         // flag from the original failure rather than shouldResume.
-        if (streamBrokeRef.current) setInterrupted(true);
+        if (streamBrokeRef.current || isErrorOnlyReply(lastMessage)) {
+          setInterrupted(true);
+        }
         fetchChatHistory();
       }
     },
     onError: (error) => {
       console.log('[Chat onError] Error occurred:', error);
 
-      // Only show toast for explicit ChatSDKError (backend validation errors)
-      // Other errors (network, schema validation) are handled silently or in message parts
-      if (error instanceof ChatSDKError) {
+      // Toast once per failure: the resume attempts that follow a failed
+      // request (streamBrokeRef already set) fail the same way.
+      if (streamBrokeRef.current) {
+        console.warn('[Chat onError] Resume attempt failed:', error.message);
+      } else if (error instanceof ChatSDKError) {
+        // Explicit ChatSDKError: backend validation errors, or offline
         toast({
           type: 'error',
           description: error.message,
@@ -293,7 +310,10 @@ export function Chat({
     stopChat();
     abortController.current?.abort('USER_ABORT_SIGNAL');
     abortController.current = new AbortController();
-  }, [stopChat]);
+    // Closing our connection doesn't stop the server (it keeps the stream for
+    // resume), so tell it to cancel the agent request (ISS-10).
+    fetch(`/api/chat/${id}/stop`, { method: 'POST' }).catch(() => {});
+  }, [stopChat, id]);
 
   const [searchParams] = useSearchParams();
   const query = searchParams.get('query');
@@ -362,6 +382,9 @@ export function Chat({
           isReadonly={isReadonly}
           selectedModelId={initialChatModel}
           feedback={feedback}
+          sendFailed={
+            interrupted && status !== 'streaming' && status !== 'submitted'
+          }
         />
 
         <div className="sticky bottom-0 z-1 mx-auto flex w-full max-w-4xl flex-col gap-2 border-t-0 bg-background px-2 pb-3 md:px-4 md:pb-4">
@@ -375,8 +398,15 @@ export function Chat({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => {
+                onClick={async () => {
                   setInterrupted(false);
+                  // Drop a saved error reply from the history before retrying
+                  const last = messages.at(-1);
+                  if (last?.role === 'assistant') {
+                    await deleteTrailingMessages({ messageId: last.id }).catch(
+                      () => {},
+                    );
+                  }
                   regenerate();
                 }}
               >

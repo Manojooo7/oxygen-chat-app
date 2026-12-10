@@ -32,6 +32,13 @@ export default defineConfig({
   server: {
     port: process.env.PORT ? Number.parseInt(process.env.PORT) : 3000,
     proxy: {
+      // Oxygen: report pages (and their PDF/PPTX downloads) are served by the
+      // agent. In production the agent fronts this app on :8000; in dev we
+      // open :3000 directly, so forward them. Dev server only.
+      "/report": {
+        target: "http://localhost:8000",
+        changeOrigin: true,
+      },
       "/api/chat": {
         target: proxyTarget,
         changeOrigin: true,
