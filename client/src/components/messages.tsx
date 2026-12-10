@@ -1,5 +1,12 @@
 import { PreviewMessage, AwaitingResponseMessage } from './message';
-import { memo, useEffect, useRef } from 'react';
+import {
+  Component,
+  type ErrorInfo,
+  type ReactNode,
+  memo,
+  useEffect,
+  useRef,
+} from 'react';
 import equal from 'fast-deep-equal';
 import type { UseChatHelpers } from '@ai-sdk/react';
 import { useMessages } from '@/hooks/use-messages';
@@ -7,6 +14,39 @@ import type { ChatMessage, FeedbackMap } from '@chat-template/core';
 import { useDataStream } from './data-stream-provider';
 import { Conversation, ConversationContent } from './elements/conversation';
 import { ArrowDownIcon } from 'lucide-react';
+
+// Oxygen (ISS-04): one broken message shows a fallback instead of
+// unmounting the whole chat.
+// ponytail: stays on the fallback once tripped, even if later stream chunks
+// would render; add a reset on message change if that matters.
+class MessageErrorBoundary extends Component<
+  { children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Message failed to render', error, info.componentStack);
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <div
+          data-testid="message-error"
+          className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-muted-foreground text-sm"
+        >
+          This message couldn't be displayed.
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 interface MessagesProps {
   status: UseChatHelpers<ChatMessage>['status'];
@@ -126,23 +166,24 @@ function PureMessages({
       <Conversation className="mx-auto flex min-w-0 max-w-4xl flex-col gap-4 md:gap-6">
         <ConversationContent className="flex flex-col gap-4 px-4 py-4 md:gap-6">
           {messages.map((message, index) => (
-            <PreviewMessage
-              key={message.id}
-              message={message}
-              allMessages={messages}
-              isLoading={
-                status === 'streaming' && messages.length - 1 === index
-              }
-              setMessages={setMessages}
-              addToolApprovalResponse={addToolApprovalResponse}
-              sendMessage={sendMessage}
-              regenerate={regenerate}
-              isReadonly={isReadonly}
-              requiresScrollPadding={
-                hasSentMessage && index === messages.length - 1
-              }
-              initialFeedback={feedback[message.id]}
-            />
+            <MessageErrorBoundary key={message.id}>
+              <PreviewMessage
+                message={message}
+                allMessages={messages}
+                isLoading={
+                  status === 'streaming' && messages.length - 1 === index
+                }
+                setMessages={setMessages}
+                addToolApprovalResponse={addToolApprovalResponse}
+                sendMessage={sendMessage}
+                regenerate={regenerate}
+                isReadonly={isReadonly}
+                requiresScrollPadding={
+                  hasSentMessage && index === messages.length - 1
+                }
+                initialFeedback={feedback[message.id]}
+              />
+            </MessageErrorBoundary>
           ))}
 
           {status === 'submitted' &&
