@@ -43,6 +43,10 @@ import {
 } from '@/lib/tool-group-segments';
 import { Streamdown } from 'streamdown';
 import { useApproval } from '@/hooks/use-approval';
+import { ChoiceForm, extractChoices } from './choice-form';
+
+// Oxygen: every function-call card starts collapsed (this app is Oxygen only)
+const isOxygenTool = (_toolName: string, _input: unknown): boolean => true;
 
 const PurePreviewMessage = ({
   message,
@@ -208,8 +212,18 @@ const PurePreviewMessage = ({
                 );
               }
               if (mode === 'view') {
+                // Oxygen: [[choices: {...}]] line becomes radio buttons
+                const { text: shownText, spec: choiceSpec } =
+                  message.role === 'assistant'
+                    ? extractChoices(sanitizeText(joinMessagePartSegments(parts)))
+                    : {
+                        text: sanitizeText(joinMessagePartSegments(parts)),
+                        spec: null,
+                      };
+                const isLatest =
+                  allMessages[allMessages.length - 1]?.id === message.id;
                 return (
-                  <div key={key}>
+                  <div key={key} className="flex flex-col gap-3">
                     <MessageContent
                       data-testid="message-content"
                       className={cn({
@@ -219,10 +233,20 @@ const PurePreviewMessage = ({
                           message.role === 'assistant',
                       })}
                     >
-                      <Response>
-                        {sanitizeText(joinMessagePartSegments(parts))}
-                      </Response>
+                      <Response>{shownText}</Response>
                     </MessageContent>
+                    {choiceSpec && (
+                      <ChoiceForm
+                        spec={choiceSpec}
+                        disabled={!isLatest || isLoading || isReadonly}
+                        onSubmit={(t) =>
+                          sendMessage({
+                            role: 'user' as const,
+                            parts: [{ type: 'text', text: t }],
+                          })
+                        }
+                      />
+                    )}
                   </div>
                 );
               }
@@ -445,7 +469,10 @@ const ToolPartRenderer = ({
   }
 
   return (
-    <Tool defaultOpen={true}>
+    <Tool
+      key={isOxygenTool(toolName, input) ? 'oxygen' : 'std'}
+      defaultOpen={!isOxygenTool(toolName, input)}
+    >
       <ToolHeader type={toolName} state={effectiveState} />
       <ToolContent>
         <ToolInput input={input} />

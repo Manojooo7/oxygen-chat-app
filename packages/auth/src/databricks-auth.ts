@@ -226,7 +226,12 @@ const CLI_HOST_CACHE_DURATION = 10 * 60 * 1000; // Cache for 10 minutes
  */
 export async function getDatabricksUserIdentity(): Promise<string> {
   // Check if we have a valid cached identity
-  if (cliUserIdentity && Date.now() < cliUserIdentityExpiresAt) {
+  // Oxygen (ISS-07): the host cache expires separately; refetch both together
+  if (
+    cliUserIdentity &&
+    Date.now() < cliUserIdentityExpiresAt &&
+    getCachedCliHost()
+  ) {
     return cliUserIdentity;
   }
 
