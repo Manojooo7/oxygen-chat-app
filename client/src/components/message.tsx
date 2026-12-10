@@ -140,9 +140,9 @@ const PurePreviewMessage = ({
           'justify-start': message.role === 'assistant',
         })}
       >
-        {partSegments.length === 0 && errorParts.length === 0 && message.role === 'assistant' && (
-          <AwaitingResponseMessage />
-        )}
+        {partSegments.length === 0 &&
+          errorParts.length === 0 &&
+          message.role === 'assistant' && <AwaitingResponseMessage />}
 
         <div
           className={cn('flex min-w-0 flex-col gap-3', {
@@ -215,7 +215,9 @@ const PurePreviewMessage = ({
                 // Oxygen: [[choices: {...}]] line becomes radio buttons
                 const { text: shownText, spec: choiceSpec } =
                   message.role === 'assistant'
-                    ? extractChoices(sanitizeText(joinMessagePartSegments(parts)))
+                    ? extractChoices(
+                        sanitizeText(joinMessagePartSegments(parts)),
+                      )
                     : {
                         text: sanitizeText(joinMessagePartSegments(parts)),
                         spec: null,
@@ -347,13 +349,15 @@ export const PreviewMessage = memo(
     if (prevProps.requiresScrollPadding !== nextProps.requiresScrollPadding)
       return false;
     if (!equal(prevProps.message.parts, nextProps.message.parts)) return false;
-    if (prevProps.initialFeedback?.feedbackType !== nextProps.initialFeedback?.feedbackType)
+    if (
+      prevProps.initialFeedback?.feedbackType !==
+      nextProps.initialFeedback?.feedbackType
+    )
       return false;
 
     return true; // Props are equal, skip re-render
   },
 );
-
 
 const MessageToolGroup = ({
   tools,

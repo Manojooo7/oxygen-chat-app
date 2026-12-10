@@ -69,7 +69,8 @@ function PureMessages({
     };
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el && (/^(INPUT|TEXTAREA)$/.test(el.tagName) || el.isContentEditable)) return;
+      if (el && (/^(INPUT|TEXTAREA)$/.test(el.tagName) || el.isContentEditable))
+        return;
       if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home')
         oxyStick.current = false;
     };
