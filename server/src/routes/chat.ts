@@ -66,6 +66,14 @@ import { drainStreamToWriter, fallbackToGenerateText } from '../lib/stream-fallb
 export const chatRouter: RouterType = Router();
 
 const streamCache = new StreamCache();
+// Oxygen (ISS-10): in-flight agent requests by chat id, so Stop can cancel
+// them. A dropped connection keeps running (the stream stays resumable); only
+// an explicit POST /:id/stop from the same user aborts.
+// ponytail: in-memory per server process; fine for a single app instance.
+const activeRequests = new Map<
+  string,
+  { controller: AbortController; userId: string }
+>();
 // Apply auth middleware to all chat routes
 chatRouter.use(authMiddleware);
 
@@ -258,9 +266,16 @@ chatRouter.post('/', requireAuth, async (req: Request, res: Response) => {
         : {}),
     };
 
+    const abortController = new AbortController();
+    activeRequests.set(id, {
+      controller: abortController,
+      userId: session.user.id,
+    });
+
     const result = streamText({
       model,
       messages: modelMessages,
+      abortSignal: abortController.signal,
       providerOptions: {
         databricks: { includeTrace: true },
       },
@@ -324,7 +339,8 @@ chatRouter.post('/', requireAuth, async (req: Request, res: Response) => {
 
         const { failed } = await drainStreamToWriter(aiStream, writer);
 
-        if (failed) {
+        // Never fall back after Stop: that would re-run the agent.
+        if (failed && !abortController.signal.aborted) {
           console.log('Streaming failed, falling back to generateText...');
           const fallbackResult = await fallbackToGenerateText(
             { model, messages: modelMessages, headers: requestHeaders },
@@ -378,6 +394,9 @@ chatRouter.post('/', requireAuth, async (req: Request, res: Response) => {
         }
 
         streamCache.clearActiveStream(id);
+        if (activeRequests.get(id)?.controller === abortController) {
+          activeRequests.delete(id);
+        }
       },
     });
 
@@ -409,6 +428,20 @@ chatRouter.post('/', requireAuth, async (req: Request, res: Response) => {
     const response = chatError.toResponse();
     return res.status(response.status).json(response.json);
   }
+});
+
+/**
+ * POST /api/chat/:id/stop - Stop button: cancel the in-flight agent request
+ * (ISS-10). Only the user who started it can stop it; unknown ids are a no-op.
+ */
+chatRouter.post('/:id/stop', requireAuth, (req: Request, res: Response) => {
+  const id = getIdFromRequest(req);
+  const active = id ? activeRequests.get(id) : undefined;
+  if (id && active && active.userId === req.session?.user.id) {
+    active.controller.abort();
+    activeRequests.delete(id);
+  }
+  return res.status(204).end();
 });
 
 /**

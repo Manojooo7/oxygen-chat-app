@@ -296,7 +296,10 @@ export function Chat({
     stopChat();
     abortController.current?.abort('USER_ABORT_SIGNAL');
     abortController.current = new AbortController();
-  }, [stopChat]);
+    // Closing our connection doesn't stop the server (it keeps the stream for
+    // resume), so tell it to cancel the agent request (ISS-10).
+    fetch(`/api/chat/${id}/stop`, { method: 'POST' }).catch(() => {});
+  }, [stopChat, id]);
 
   const [searchParams] = useSearchParams();
   const query = searchParams.get('query');
