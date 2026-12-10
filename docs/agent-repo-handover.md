@@ -106,3 +106,55 @@ Behaviour after the change:
 | Routes | The agent proxies only `/`, `/favicon.ico`, `/ping`, `/assets/*`, `/api/*`, `/chat/*` to :3000 |
 | Start | `npm install` → `npm run build` → `npm run start` (the build now also runs `tsc --noEmit`) |
 | Text contract | The agent writes `[[choices:{json}]]`; the UI renders it as the ChoiceForm. Malformed specs are ignored (no form shown) |
+| Stop | The Stop button calls `POST /api/chat/:id/stop` (covered by the `/api/*` proxy rule), which aborts our request to `/invocations` (ISS-10) |
+
+## Questions for the agent team
+
+Three tracker items depend on the agent side. What we found in the agent repo, and what we need to know.
+
+### ISS-02: plotly version (chart export), High, no owner yet
+
+What we found:
+- `pyproject.toml` has `plotly>=5.22.0` with **no upper bound**, next to `kaleido==0.2.1` (the image-export engine charts rely on).
+- `uv.lock` is **not committed**, so every fresh install, including a deploy, gets the newest plotly of that day. A local install today resolves to **plotly 7.2.0**. Newer plotly versions move to the new kaleido and drop the 0.2.x engine, which is how chart and PDF export break.
+
+Questions:
+1. Which plotly version does the deployed app run today, and do chart images and the PDF/PPTX exports work there right now?
+2. Pin `plotly<6` (keeping `kaleido==0.2.1`), or move to plotly 6+ with kaleido 1.x? Kaleido 1.x needs Chrome on the machine: is that available on Databricks Apps?
+3. Can `uv.lock` be committed so deploys install exactly the tested versions?
+4. Who owns this, and by when?
+
+### ISS-06: long deck steps cut off at ~300 s, High
+
+What we found:
+- The 300 s limit is **not set** in the agent code or in ours, so it is most likely the Databricks Apps proxy (please confirm).
+- The agent's own limits are lower: model calls `timeout=240s` (`agent.py:998`), MCP session `240s` (`agent.py:4255`), SQL waits `50s` with retries (`agent.py:410`).
+- A whole deck is **one** request that streams for several minutes.
+
+Questions:
+1. Where exactly is the 300 s limit (Databricks Apps proxy, load balancer, other), and is it a **total** request time or an **idle** time with no bytes sent?
+2. If it is idle time: can the agent send keep-alive / progress events during long tools (e.g. every 15–30 s while a Nielsen query or chart render runs)? The UI can show progress text once such events exist (ISS-09 second half).
+3. If it is total time: can it be raised for this app, or should a deck be split into several shorter requests (e.g. one per section)?
+4. What are the slowest step and a full deck's total time in production today?
+5. When the limit hits, what is left behind: a half-written report session, and can the user continue from it?
+
+Already covered on our side: a cut connection shows **"Response interrupted." + Retry** (ISS-05), and running tool cards show elapsed time (ISS-09). Only the agent / platform side can make long decks finish.
+
+### ISS-15: re-sending the whole conversation on every request
+
+What we found:
+- The agent keeps **no chat history of its own**: the `@stream` handler (`agent.py:4386`) runs `Runner.run_streamed` on the full `request.input` list we send.
+- It **needs** that history: it reads the deck request, the `new_report_session` call and output (the deck's `session_id`), the confirmed section plan and the `save_section` calls to know which stage the deck is at.
+- It already trims before the model sees it (`compress_messages`, `_shrink_old_outputs` at `agent.py:4077`), but the full history still travels over the network every time:
+
+| Hop | Sent today |
+|---|---|
+| Browser → our server | With the database (the deployed app has Lakebase bound): only the new message. Ephemeral mode (no database, local dev only): the whole conversation |
+| Our server → agent | Always the whole conversation (this is the part that matters in production) |
+
+So we cannot simply cut history on our side: it would break stage detection and lose the report `session_id`.
+
+Questions:
+1. Could the agent keep conversation history server-side, keyed by the conversation id header we already send (`CONTEXT_HEADER_CONVERSATION_ID`, see our `server/src/routes/chat.ts`), so we send only the new message?
+2. If not: may we shorten old tool outputs on our side using exactly your `_shrink_old_outputs` rule (same tools, older than the last user message, cut to 300 characters)? The agent would lose nothing it does not already drop. If yes, please tell us whenever that rule changes.
+3. Has a long deck in production ever hit a request-size limit?
