@@ -91,10 +91,6 @@ export function Chat({
     };
   }, []);
 
-  const stop = useCallback(() => {
-    abortController.current?.abort('USER_ABORT_SIGNAL');
-  }, []);
-
   const isNewChat = initialMessages.length === 0;
   const didFetchHistoryOnNewChat = useRef(false);
   const fetchChatHistory = useCallback(() => {
@@ -116,6 +112,7 @@ export function Chat({
     clearError,
     addToolApprovalResponse,
     regenerate,
+    stop: stopChat,
   } = useChat<ChatMessage>({
     id,
     messages: initialMessages,
@@ -288,6 +285,15 @@ export function Chat({
       // Resume logic is handled exclusively in onFinish.
     },
   });
+
+  const stop = useCallback(() => {
+    // useChat's stop() marks this as a user abort (isAbort), so onFinish
+    // neither resumes nor shows "Response interrupted". Our fetch uses its own
+    // signal, so abort that too, then replace it so later requests still work.
+    stopChat();
+    abortController.current?.abort('USER_ABORT_SIGNAL');
+    abortController.current = new AbortController();
+  }, [stopChat]);
 
   const [searchParams] = useSearchParams();
   const query = searchParams.get('query');
