@@ -296,6 +296,20 @@ export const handlers = [
       }
     }
 
+    // Oxygen: reply ending with a [[choices:...]] line → ChoiceForm renders
+    if (isStreaming && inputContains(body, 'trigger choice form')) {
+      return createMockStreamResponse(
+        mockResponsesApiMultiDeltaTextStream(
+          [
+            'Pick one:\n',
+            '[[choices:{"groups":[{"id":"demo","label":"Pick a demo",',
+            '"options":["P18-49","P2+"]}],"submit":"Start"}]]',
+          ],
+          streamTraceId,
+        ),
+      );
+    }
+
     // Default response: split text into per-word chunks to replicate real streaming
     // (one response.output_text.delta per token). Pass streamTraceId so the
     // response.output_item.done event includes trace data when the request

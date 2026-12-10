@@ -11,7 +11,7 @@ import express, {
 } from 'express';
 import cors from 'cors';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -160,7 +160,8 @@ async function startServer() {
       );
       console.log('[Test Mode] Attempting to load MSW from:', modulePath);
 
-      const { mockServer } = await import(modulePath);
+      // file:// URL so the ESM loader accepts it on Windows (C:\...)
+      const { mockServer } = await import(pathToFileURL(modulePath).href);
 
       mockServer.listen({
         onUnhandledRequest: (request: Request) => {
@@ -189,7 +190,7 @@ async function startServer() {
         getLastCapturedRequest,
         resetMlflowAssessmentStore,
         getLastServingRequestHeaders,
-      } = await import(handlersPath);
+      } = await import(pathToFileURL(handlersPath).href);
 
       // Test-only endpoint to get captured requests (for context injection testing)
       app.get('/api/test/captured-requests', (_req, res) => {

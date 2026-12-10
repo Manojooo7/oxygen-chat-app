@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { LanguageModelUsage, UIMessage } from 'ai';
+import type { LanguageModelUsage, UIMessage, UITools } from 'ai';
 
 const messageMetadataSchema = z.object({
   createdAt: z.string(),
@@ -15,6 +15,10 @@ export type CustomUIDataTypes = {
 };
 
 export type ChatMessage = UIMessage<MessageMetadata, CustomUIDataTypes>;
+
+// Still imported by core/utils.ts and client/lib/utils.ts; ChatMessage uses
+// the SDK's default tool type.
+export type ChatTools = UITools;
 
 export interface Attachment {
   name: string;
