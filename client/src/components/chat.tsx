@@ -26,6 +26,7 @@ import type { ClientSession } from '@chat-template/auth';
 import { softNavigateToChatId } from '@/lib/navigation';
 import { useAppConfig } from '@/contexts/AppConfigContext';
 import { Greeting } from './greeting';
+import { Button } from '@/components/ui/button';
 
 export function Chat({
   id,
@@ -68,6 +69,12 @@ export function Chat({
   // Single counter for resume attempts - reset when stream parts are received
   const resumeAttemptCountRef = useRef(0);
   const maxResumeAttempts = 3;
+
+  // Oxygen (ISS-05): the stream broke and resuming gave up; offer Retry.
+  const [interrupted, setInterrupted] = useState(false);
+  // Set when a stream ends in an error; cleared when parts arrive again
+  // (a resume worked) or a new message is sent.
+  const streamBrokeRef = useRef(false);
 
   const abortController = useRef<AbortController | null>(new AbortController());
   useEffect(() => {
@@ -126,11 +133,18 @@ export function Chat({
         }
         // Reset resume attempts when we successfully receive stream parts
         resumeAttemptCountRef.current = 0;
+        streamBrokeRef.current = false;
         setLastPart(part);
       },
       api: '/api/chat',
       fetch: fetchWithAbort,
       prepareSendMessagesRequest({ messages, id, body }) {
+        // New request: forget the previous stream's last part, otherwise a
+        // request that fails before any part still looks "finished".
+        lastPartRef.current = undefined;
+        setLastPart(undefined);
+        streamBrokeRef.current = false;
+        setInterrupted(false);
         const lastMessage = messages.at(-1);
         const isUserMessage = lastMessage?.role === 'user';
 
@@ -221,6 +235,7 @@ export function Chat({
       // 1. Stream didn't end with a 'finish' part (incomplete)
       // 2. It was a disconnect/error that terminated the stream
       // 3. We haven't exceeded max resume attempts
+      if (isError || isDisconnect) streamBrokeRef.current = true;
       const streamIncomplete = lastPartRef.current?.type !== 'finish';
       const shouldResume =
         streamIncomplete &&
@@ -235,12 +250,15 @@ export function Chat({
         // Ref: https://github.com/vercel/ai/issues/8477#issuecomment-3603209884
         queueMicrotask(() => {
           resumeStream();
-        })
+        });
       } else {
         // Stream completed normally or we've exhausted resume attempts
         if (resumeAttemptCountRef.current >= maxResumeAttempts) {
           console.warn('[Chat onFinish] Max resume attempts reached');
         }
+        // A resume that finds no stream ends with isError=false, so use the
+        // flag from the original failure rather than shouldResume.
+        if (streamBrokeRef.current) setInterrupted(true);
         fetchChatHistory();
       }
     },
@@ -253,6 +271,12 @@ export function Chat({
         toast({
           type: 'error',
           description: error.message,
+        });
+      } else if (error instanceof TypeError) {
+        // fetch() throws TypeError when the connection fails or drops
+        toast({
+          type: 'error',
+          description: 'Connection to the server was lost.',
         });
       } else {
         // Non-ChatSDKError: Could be network error or in-stream error
@@ -284,19 +308,21 @@ export function Chat({
 
   const [attachments, setAttachments] = useState<Array<Attachment>>([]);
 
-  const inputElement = <MultimodalInput
-    chatId={id}
-    input={input}
-    setInput={setInput}
-    status={status}
-    stop={stop}
-    attachments={attachments}
-    setAttachments={setAttachments}
-    messages={messages}
-    setMessages={setMessages}
-    sendMessage={sendMessage}
-    selectedVisibilityType={visibilityType}
-  />
+  const inputElement = (
+    <MultimodalInput
+      chatId={id}
+      input={input}
+      setInput={setInput}
+      status={status}
+      stop={stop}
+      attachments={attachments}
+      setAttachments={setAttachments}
+      messages={messages}
+      setMessages={setMessages}
+      sendMessage={sendMessage}
+      selectedVisibilityType={visibilityType}
+    />
+  );
 
   if (messages.length === 0) {
     return (
@@ -315,7 +341,10 @@ export function Chat({
   return (
     <>
       <div className="overscroll-behavior-contain flex h-dvh min-w-0 touch-pan-y flex-col bg-background">
-        <ChatHeader title={displayTitle} isLoadingTitle={titlePending && !displayTitle} />
+        <ChatHeader
+          title={displayTitle}
+          isLoadingTitle={titlePending && !displayTitle}
+        />
 
         <Messages
           status={status}
@@ -329,12 +358,27 @@ export function Chat({
           feedback={feedback}
         />
 
-
-
-        <div className="sticky bottom-0 z-1 mx-auto flex w-full max-w-4xl gap-2 border-t-0 bg-background px-2 pb-3 md:px-4 md:pb-4">
-          {!isReadonly && (
-            inputElement
+        <div className="sticky bottom-0 z-1 mx-auto flex w-full max-w-4xl flex-col gap-2 border-t-0 bg-background px-2 pb-3 md:px-4 md:pb-4">
+          {interrupted && status !== 'streaming' && status !== 'submitted' && (
+            <div
+              data-testid="response-interrupted"
+              className="flex items-center gap-3 px-2 text-muted-foreground text-sm"
+            >
+              <span>Response interrupted.</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setInterrupted(false);
+                  regenerate();
+                }}
+              >
+                Retry
+              </Button>
+            </div>
           )}
+          {!isReadonly && inputElement}
         </div>
       </div>
     </>

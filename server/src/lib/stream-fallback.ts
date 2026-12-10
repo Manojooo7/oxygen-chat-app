@@ -48,6 +48,12 @@ export async function drainStreamToWriter(
       return { failed: true };
     }
     console.error('Mid-stream read error:', readError);
+    // Oxygen (ISS-05): tell the client, otherwise the reply just stops and
+    // looks complete.
+    writer.write({
+      type: 'error',
+      errorText: 'Response interrupted: lost connection to the agent.',
+    });
   } finally {
     reader.releaseLock();
   }
