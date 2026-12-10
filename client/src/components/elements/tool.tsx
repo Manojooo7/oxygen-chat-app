@@ -6,7 +6,8 @@ import {
 } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import type { ToolUIPart } from 'ai';
-import { useContext, useState, type ComponentProps, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { formatElapsed, trackToolTime } from '@/lib/tool-elapsed';
 import { CodeBlock } from './code-block';
 import { createContext } from 'react';
 import { ChevronUpIcon, ShieldCheckIcon, ShieldOffIcon as ShieldXIcon, XCircleIcon, CircleOutlineIcon as CircleIcon, ClockIcon, ChevronDownIcon, WrenchIcon, CheckCircleIcon } from '../icons';
@@ -162,19 +163,43 @@ export const ToolOutput = ({
 // Standard tool components (non-MCP)
 export const Tool = ToolContainer;
 
+// Oxygen (ISS-09): re-render every second while the tool runs.
+function useToolElapsed(toolCallId: string | undefined, running: boolean) {
+  const [, tick] = useState(0);
+  const elapsed = toolCallId
+    ? trackToolTime(toolCallId, running, Date.now())
+    : null;
+  const ticking = running && elapsed !== null;
+  useEffect(() => {
+    if (!ticking) return;
+    const timer = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [ticking]);
+  return elapsed;
+}
+
 type ToolHeaderProps = {
   type: ToolUIPart['type'] | string;
   state: ToolState;
   className?: string;
+  toolCallId?: string;
+  // The message is still streaming; once it stops, a "Running" tool is frozen.
+  live?: boolean;
 };
 
 export const ToolHeader = ({
   className,
   type,
   state,
+  toolCallId,
+  live = false,
   ...props
 }: ToolHeaderProps) => {
   const { open } = useContext(ToolContext);
+  const elapsed = useToolElapsed(
+    toolCallId,
+    state === 'input-available' && live,
+  );
   return (
     <CollapsibleTrigger
       className={cn(
@@ -189,6 +214,14 @@ export const ToolHeader = ({
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <ToolStatusBadge state={state} />
+        {elapsed !== null && (
+          <span
+            data-testid="tool-elapsed"
+            className="text-muted-foreground text-xs tabular-nums"
+          >
+            {formatElapsed(elapsed)}
+          </span>
+        )}
         {open ? <ChevronUpIcon /> : <ChevronDownIcon />}
         {/* <ChevronDownIcon className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" /> */}
       </div>

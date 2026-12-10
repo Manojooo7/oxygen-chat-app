@@ -486,7 +486,12 @@ const ToolPartRenderer = ({
       key={isOxygenTool(toolName, input) ? 'oxygen' : 'std'}
       defaultOpen={!isOxygenTool(toolName, input)}
     >
-      <ToolHeader type={toolName} state={effectiveState} />
+      <ToolHeader
+        type={toolName}
+        state={effectiveState}
+        toolCallId={toolCallId}
+        live={isLoading}
+      />
       <ToolContent>
         <ToolInput input={input} />
         {state === 'output-available' && (
