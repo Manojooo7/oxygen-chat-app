@@ -34,16 +34,18 @@ export function extractChoices(raw: string): {
 } {
   const i = raw.indexOf(START);
   if (i === -1) return { text: raw, spec: null };
-  const end = raw.indexOf(']]', i);
-  if (end === -1) return { text: raw.slice(0, i).trimEnd(), spec: null };
-  const body = raw.slice(i + START.length, end).trim();
-  const text = (raw.slice(0, i) + raw.slice(end + 2)).trim();
-  try {
-    const spec: unknown = JSON.parse(body);
-    return { text, spec: isChoiceSpec(spec) ? spec : null };
-  } catch {
-    return { text, spec: null };
+  const first = raw.indexOf(']]', i);
+  if (first === -1) return { text: raw.slice(0, i).trimEnd(), spec: null };
+  // A label may itself contain "]]" (ISS-22), so take the first "]]" after
+  // which the JSON parses. If none does, the line ends at the first "]]".
+  for (let end = first; end !== -1; end = raw.indexOf(']]', end + 1)) {
+    try {
+      const spec: unknown = JSON.parse(raw.slice(i + START.length, end));
+      const text = (raw.slice(0, i) + raw.slice(end + 2)).trim();
+      return { text, spec: isChoiceSpec(spec) ? spec : null };
+    } catch {}
   }
+  return { text: (raw.slice(0, i) + raw.slice(first + 2)).trim(), spec: null };
 }
 
 const isStr = (v: unknown): v is string => typeof v === 'string';

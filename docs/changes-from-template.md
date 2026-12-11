@@ -31,6 +31,9 @@ To see the raw diff, run `git diff 4665ade..main`. Use `4665ade..feature/show-ch
 | Frontend | `useAppConfig()` is used directly; the deprecated `useConfig()` is removed | ISS-21 | v1.2.0 |
 | Frontend | Each ChoiceForm keeps its own radio group | ISS-22 | v1.2.0 |
 | Tests | Chat route fixture matches the stream the server sends | none | v1.2.0 |
+| Build | The main JS file shrinks by a third (unused icons and Prism languages dropped) | ISS-13 | v1.3.0 (not tagged yet) |
+| Frontend | `message.tsx` is split into part renderers | ISS-17 | v1.3.0 (not tagged yet) |
+| Frontend | A ChoiceForm label may contain `]]` | ISS-22 | v1.3.0 (not tagged yet) |
 | Frontend | The ChoiceForm can be drawn from a `show_choices` tool call | ISS-16 | Branch `feature/show-choices-tool`, not merged |
 
 ---
@@ -201,6 +204,31 @@ File: `choice-form.tsx`.
 
 **Why:** radio names were the bare group id, so two forms with a group `demo` shared one radio group, and picking in one cleared the other. Repeated labels or group ids from the model would give duplicate React keys or merged answers.
 
+**`]]` inside the spec (v1.3.0):** `extractChoices` ended the line at the first `]]`, so an option label such as `Only [[pilot]]` cut the JSON short and no form appeared. It now tries each `]]` in turn until the JSON parses. If none does, the line ends at the first `]]`, as before.
+
+### `message.tsx` is split into part renderers (ISS-17)
+
+Files: `message.tsx`, `message-text-part.tsx` (new) and `message-tool-parts.tsx` (new).
+
+**What:**
+- `message.tsx` (568 → 330 lines) keeps `PreviewMessage` and its memo, the attachment, reasoning, name, source and error parts, the message actions, and `AwaitingResponseMessage`. It decides which renderer each part gets.
+- `message-text-part.tsx` renders a text part: the markdown, the ChoiceForm with its placeholder, and the retry that replaces a failed answer.
+- `message-tool-parts.tsx` renders tool groups and tool cards, both MCP-approval and normal. The output block, copied in both before, is one helper now.
+- Two unused imports from the template (`AnimatedAssistantIcon`, `ChatPart`) are gone.
+
+**Why:** one file held every kind of message part, so each change risked the others. The code moved without behaviour changes, checked by the full suite.
+
+### The main bundle shrinks by a third (ISS-13)
+
+Files: `client/vite.config.ts` and `client/src/components/elements/code-block.tsx`.
+
+**What:**
+- The build treats files in `src/components/icons/` as free of side effects, so icons nothing imports are dropped. Each icon file sets `displayName` at the top level, which made the bundler keep all 446 though the app uses about 20.
+- `CodeBlock` uses `PrismLight` with only JSON registered, instead of the full Prism build with about 300 languages. Its only use is the tool card's input. Another language would show as plain text until it's registered.
+- Mermaid and Shiki's languages already loaded lazily. katex and `rehype-raw` stay, because `streamdown` imports them statically.
+
+**Why:** the main file loads before the page can show anything. It went from 2,504 KB to 1,640 KB (733 KB to 481 KB gzipped).
+
 ### The ChoiceForm from a `show_choices` tool call (ISS-16, not merged)
 
 Files: `choice-form.tsx` and `message.tsx`, on branch `feature/show-choices-tool`.
@@ -288,6 +316,7 @@ File: `packages/core/src/types.ts`.
 | The deprecated `baseUrl` setting is removed | `client/tsconfig.json` | Removes a TypeScript deprecation warning |
 | Local notes and tool caches are ignored | `.gitignore` | Keeps the `.doc/` notes and editor caches out of git |
 | `/report` is proxied to the agent on port 8000 in dev | `client/vite.config.ts` | Only the agent serves reports, so report links opened blank under `npm run dev` |
+| Icon files are treated as free of side effects (ISS-13) | `client/vite.config.ts` | Lets the build drop unused icons; see ISS-13 above |
 
 ---
 
@@ -305,6 +334,7 @@ File: `packages/core/src/types.ts`.
 | `tests/e2e/choice-form.test.ts`: placeholder | A placeholder shows while the reply streams, then the usable form | none |
 | `tests/e2e/choice-form.test.ts`: two forms | Two forms on the page keep separate selections | ISS-22 |
 | `tests/unit/choice-form.test.ts`: repeated group id | A spec with a repeated group id gives no form | ISS-22 |
+| `tests/unit/choice-form.test.ts`: `]]` inside the JSON | A label containing `]]` still parses | ISS-22 |
 | `tests/e2e/chat.test.ts`: two scroll tests | Auto-scroll after sending; the ↓ button appears when scrolled up and hides on click. Template tests, turned on (they were `fixme`) | ISS-20 |
 
 The fake agent in `tests/api-mocking/api-mock-handlers.ts` (helpers in `tests/helpers.ts`) has new replies for these tests:
@@ -316,7 +346,7 @@ The fake agent in `tests/api-mocking/api-mock-handlers.ts` (helpers in `tests/he
 
 The route test "Ada can invoke chat generation" had failed since the template import. Its fixture (`tests/prompts/routes.ts`) expected a `finish` part, but the template's server sends none in the normal streaming path (`sendFinish: false`). The fixture now matches what the server sends. No app code changed.
 
-Results on `v1.1.0`: 118 passed and 10 skipped, plus that one fixture failure, now fixed. On `v1.2.0`: 125 passed and 8 skipped before the fixture fix, which adds one more pass. The token-forwarding route test can be flaky under load; it passes on retry.
+Results on `v1.1.0`: 118 passed and 10 skipped, plus that one fixture failure, now fixed. On `v1.2.0`: 125 passed and 8 skipped before the fixture fix, which adds one more pass. With ISS-13 and ISS-17: 127 passed, 12 skipped, none failed. The ISS-13 build was also checked with the e2e tests against the built files (`vite preview`). The token-forwarding route test can be flaky under load; it passes on retry.
 
 ---
 

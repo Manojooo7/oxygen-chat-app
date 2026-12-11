@@ -1,26 +1,8 @@
 import React, { memo, useState } from 'react';
-import { AnimatedAssistantIcon } from './animation-assistant-icon';
-import { Response } from './elements/response';
-import { MessageContent } from './elements/message';
-import {
-  Tool,
-  ToolHeader,
-  ToolContent,
-  ToolInput,
-  ToolOutput,
-  type ToolState,
-} from './elements/tool';
-import {
-  McpTool,
-  McpToolHeader,
-  McpToolContent,
-  McpToolInput,
-  McpApprovalActions,
-} from './elements/mcp-tool';
 import { MessageActions } from './message-actions';
 import { PreviewAttachment } from './preview-attachment';
 import equal from 'fast-deep-equal';
-import { cn, sanitizeText } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { MessageEditor } from './message-editor';
 import { MessageReasoning } from './message-reasoning';
 import { Shimmer } from './ui/shimmer';
@@ -30,24 +12,15 @@ import {
   createMessagePartSegments,
   formatNamePart,
   isNamePart,
-  joinMessagePartSegments,
 } from './databricks-message-part-transformers';
 import { MessageError } from './message-error';
 import { MessageOAuthError } from './message-oauth-error';
 import { isCredentialErrorMessage } from '@/lib/oauth-error-utils';
-import {
-  groupConsecutiveToolSegments,
-  type ChatPart,
-  type ToolPart,
-} from '@/lib/tool-group-segments';
+import { groupConsecutiveToolSegments } from '@/lib/tool-group-segments';
 import { Streamdown } from 'streamdown';
 import { useApproval } from '@/hooks/use-approval';
-import { ChoiceForm, extractChoices, hasChoices } from './choice-form';
-import { Skeleton } from './ui/skeleton';
-import { deleteTrailingMessages } from '@/lib/actions';
-
-// Oxygen: every function-call card starts collapsed (this app is Oxygen only)
-const isOxygenTool = (_toolName: string, _input: unknown): boolean => true;
+import { MessageToolGroup } from './message-tool-parts';
+import { MessageTextPart } from './message-text-part';
 
 const PurePreviewMessage = ({
   message,
@@ -216,80 +189,18 @@ const PurePreviewMessage = ({
                 );
               }
               if (mode === 'view') {
-                // Oxygen: [[choices: {...}]] line becomes radio buttons
-                const { text: shownText, spec: choiceSpec } =
-                  message.role === 'assistant'
-                    ? extractChoices(
-                        sanitizeText(joinMessagePartSegments(parts)),
-                      )
-                    : {
-                        text: sanitizeText(joinMessagePartSegments(parts)),
-                        spec: null,
-                      };
-                const isLatest =
-                  allMessages[allMessages.length - 1]?.id === message.id;
-                // Oxygen: while the reply with the form is still streaming,
-                // show a placeholder instead of a form that can't be used yet.
-                const formPending =
-                  message.role === 'assistant' &&
-                  isLatest &&
-                  isLoading &&
-                  hasChoices(joinMessagePartSegments(parts));
                 return (
-                  <div key={key} className="flex flex-col gap-3">
-                    <MessageContent
-                      data-testid="message-content"
-                      className={cn({
-                        'bg-secondary w-fit break-words rounded-2xl px-3 py-2 text-left text-base':
-                          message.role === 'user',
-                        'bg-transparent px-0 py-0 text-left text-base':
-                          message.role === 'assistant',
-                      })}
-                    >
-                      <Response>{shownText}</Response>
-                    </MessageContent>
-                    {formPending && (
-                      <div
-                        data-testid="choice-form-placeholder"
-                        className="flex max-w-md flex-col gap-3 rounded-xl border p-4"
-                        aria-busy="true"
-                        aria-label="Loading options"
-                      >
-                        <Skeleton className="h-4 w-40" />
-                        <Skeleton className="h-4 w-56" />
-                        <Skeleton className="h-4 w-48" />
-                        <Skeleton className="h-8 w-24" />
-                      </div>
-                    )}
-                    {choiceSpec && !formPending && (
-                      <ChoiceForm
-                        spec={choiceSpec}
-                        disabled={
-                          !(isLatest || choiceRetry) || isLoading || isReadonly
-                        }
-                        onSubmit={async (t) => {
-                          if (choiceRetry) {
-                            // Replace the failed answer (and any error reply)
-                            // instead of adding another, in the saved history too.
-                            const i = allMessages.findIndex(
-                              (m) => m.id === message.id,
-                            );
-                            const failed = allMessages[i + 1];
-                            if (failed) {
-                              await deleteTrailingMessages({
-                                messageId: failed.id,
-                              }).catch(() => {});
-                            }
-                            setMessages((m) => m.slice(0, i + 1));
-                          }
-                          sendMessage({
-                            role: 'user' as const,
-                            parts: [{ type: 'text', text: t }],
-                          });
-                        }}
-                      />
-                    )}
-                  </div>
+                  <MessageTextPart
+                    key={key}
+                    message={message}
+                    parts={parts}
+                    allMessages={allMessages}
+                    isLoading={isLoading}
+                    isReadonly={isReadonly}
+                    choiceRetry={choiceRetry}
+                    setMessages={setMessages}
+                    sendMessage={sendMessage}
+                  />
                 );
               }
 
@@ -401,155 +312,6 @@ export const PreviewMessage = memo(
     return true; // Props are equal, skip re-render
   },
 );
-
-const MessageToolGroup = ({
-  tools,
-  isLoading,
-  submitApproval,
-  isSubmitting,
-  pendingApprovalId,
-}: {
-  tools: ToolPart[];
-  isLoading: boolean;
-  submitApproval: ReturnType<typeof useApproval>['submitApproval'];
-  isSubmitting: boolean;
-  pendingApprovalId: string | null;
-}) => {
-  const isMultiple = tools.length > 1;
-  return (
-    <div
-      className={cn('flex flex-col gap-2', {
-        'rounded-md border border-border/60 bg-muted/20 p-2': isMultiple,
-      })}
-      data-testid={isMultiple ? 'tool-group' : undefined}
-    >
-      {tools.map((tool) => (
-        <ToolPartRenderer
-          key={tool.toolCallId}
-          part={tool}
-          isLoading={isLoading}
-          submitApproval={submitApproval}
-          isSubmitting={isSubmitting}
-          pendingApprovalId={pendingApprovalId}
-        />
-      ))}
-    </div>
-  );
-};
-
-const ToolPartRenderer = ({
-  part,
-  isLoading,
-  submitApproval,
-  isSubmitting,
-  pendingApprovalId,
-}: {
-  part: ToolPart;
-  isLoading: boolean;
-  submitApproval: ReturnType<typeof useApproval>['submitApproval'];
-  isSubmitting: boolean;
-  pendingApprovalId: string | null;
-}) => {
-  const { toolCallId, input, state, errorText, output, toolName } = part;
-
-  const isMcpApproval =
-    part.callProviderMetadata?.databricks?.approvalRequestId != null;
-  const mcpServerName =
-    part.callProviderMetadata?.databricks?.mcpServerName?.toString();
-
-  const approved: boolean | undefined =
-    'approval' in part ? part.approval?.approved : undefined;
-
-  const effectiveState: ToolState = (() => {
-    if (part.providerExecuted && !isLoading && state === 'input-available') {
-      return 'output-available';
-    }
-    return state;
-  })();
-
-  if (isMcpApproval) {
-    return (
-      <McpTool defaultOpen={true}>
-        <McpToolHeader
-          serverName={mcpServerName}
-          toolName={toolName}
-          state={effectiveState}
-          approved={approved}
-        />
-        <McpToolContent>
-          <McpToolInput input={input} />
-          {state === 'approval-requested' && (
-            <McpApprovalActions
-              onApprove={() =>
-                submitApproval({ approvalRequestId: toolCallId, approve: true })
-              }
-              onDeny={() =>
-                submitApproval({
-                  approvalRequestId: toolCallId,
-                  approve: false,
-                })
-              }
-              isSubmitting={isSubmitting && pendingApprovalId === toolCallId}
-            />
-          )}
-          {state === 'output-available' && output != null && (
-            <ToolOutput
-              output={
-                errorText ? (
-                  <div className="rounded border p-2 text-red-500">
-                    Error: {errorText}
-                  </div>
-                ) : (
-                  <div className="whitespace-pre-wrap font-mono text-sm">
-                    {typeof output === 'string'
-                      ? output
-                      : JSON.stringify(output, null, 2)}
-                  </div>
-                )
-              }
-              errorText={undefined}
-            />
-          )}
-        </McpToolContent>
-      </McpTool>
-    );
-  }
-
-  return (
-    <Tool
-      key={isOxygenTool(toolName, input) ? 'oxygen' : 'std'}
-      defaultOpen={!isOxygenTool(toolName, input)}
-    >
-      <ToolHeader
-        type={toolName}
-        state={effectiveState}
-        toolCallId={toolCallId}
-        live={isLoading}
-      />
-      <ToolContent>
-        <ToolInput input={input} />
-        {state === 'output-available' && (
-          <ToolOutput
-            output={
-              errorText ? (
-                <div className="rounded border p-2 text-red-500">
-                  Error: {errorText}
-                </div>
-              ) : (
-                <div className="whitespace-pre-wrap font-mono text-sm">
-                  {typeof output === 'string'
-                    ? output
-                    : JSON.stringify(output, null, 2)}
-                </div>
-              )
-            }
-            errorText={undefined}
-          />
-        )}
-      </ToolContent>
-    </Tool>
-  );
-};
 
 export const AwaitingResponseMessage = () => {
   const role = 'assistant';

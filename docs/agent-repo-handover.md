@@ -91,6 +91,7 @@ Behaviour after the change:
 - **Repo location / visibility:** this repo is currently **public on a personal GitHub account**, which is why Databricks Apps can clone it without credentials. If it moves into the `BWT3-EMU` org or goes private, update `OXYGEN_FRONTEND_REPO` and give the app a way to authenticate the clone.
 - **Updating the UI later:** merge here → new tag (`v1.0.1`, …) → bump `FRONTEND_REF` in the agent repo. Each UI change is then a one-line, reviewable bump.
 - **Latest UI release: `v1.2.0`.** Low-priority fixes: smoother rendering and scrolling, a placeholder until the ChoiceForm is usable, an early Stop that really stops the agent call, and separate radio groups per form. To use it, change `OXYGEN_FRONTEND_REF` (or `FRONTEND_REF`) from `v1.1.0` to `v1.2.0`. No other agent-side change is needed, and the contract below is unchanged. Details are in `docs/changes-from-template.md`.
+- **Next UI release: `v1.3.0` (not tagged yet).** A main JS file a third smaller (ISS-13), `message.tsx` split into part renderers (ISS-17), and ChoiceForm labels that may contain `]]`. Nothing changes on the agent side. When it's tagged, change `OXYGEN_FRONTEND_REF` from `v1.2.0` to `v1.3.0`.
 
 ## How it was tested
 
@@ -106,7 +107,7 @@ Behaviour after the change:
 | Port | Express listens on `CHAT_APP_PORT` (3000) in production |
 | Routes | The agent proxies only `/`, `/favicon.ico`, `/ping`, `/assets/*`, `/api/*`, `/chat/*` to :3000 |
 | Start | `npm install` → `npm run build` → `npm run start` (the build now also runs `tsc --noEmit`) |
-| Text contract | The agent writes `[[choices:{json}]]`; the UI renders it as the ChoiceForm. Malformed specs are ignored (no form shown) |
+| Text contract | The agent writes `[[choices:{json}]]`; the UI renders it as the ChoiceForm. Malformed specs are ignored (no form shown), including one that repeats a group id. Labels may contain `]]` (from v1.3.0) |
 | Stop | The Stop button calls `POST /api/chat/:id/stop` (covered by the `/api/*` proxy rule), which aborts our request to `/invocations` (ISS-10) |
 
 ## Questions for the agent team
