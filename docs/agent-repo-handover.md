@@ -1,26 +1,60 @@
-# Handover: switching the agent repo to this frontend
+# Handover: running the agent with the Oxygen frontend repo
 
 **For:** the team that owns `dbx-disa-analytics-agentic-ai` (`apps/multi-agent-app/agent-openai-agents-sdk`).
-**Status:** the change below was written and tested locally (full Oxygen deck generated end to end) but **not committed** to the agent repo. It's yours to apply.
+**Frontend repo:** https://github.com/Manojooo7/oxygen-chat-app, maintained by the frontend owner.
+**Current release:** `v1.1.0`.
 
-## Why
+## In short
 
-Today `scripts/start_app.py` clones `databricks/app-templates` on every start and text-patches it with `scripts/patch_frontend.py`. Both steps can fail silently: no UI, a missing ChoiceForm, or every message crashing. The UI that ships has also never been code-reviewed.
+- The chat UI now lives in its own repo. It is the Databricks `e2e-chatbot-app-next` template (`c09cc0b`, see `UPSTREAM.md`) with the Oxygen changes as normal, reviewed and tested code.
+- The agent repo stops cloning the template and text-patching it (`scripts/patch_frontend.py`, `frontend-oxygen/`). It clones this repo at a **pinned tag** instead.
+- **Please try it on a separate branch first** (steps below). Nothing is committed to the agent repo yet; the change is yours to apply.
 
-This repo is that same template (`e2e-chatbot-app-next` @ `c09cc0b`, see `UPSTREAM.md`) with the Oxygen changes as normal, reviewed code, plus fixes for ISS-03/04/05. The agent repo only needs to fetch it.
+## Who does what
 
-## What to change in the agent repo
+| | Frontend owner | Agent team |
+|---|---|---|
+| UI code, tests, releases (tags) | ✅ | |
+| `scripts/start_app.py`, `app.yaml`, `databricks.yml`, deploy | | ✅ |
+| The tag the agent runs (`FRONTEND_REF`) | proposes new tags | bumps it in the agent repo |
+| Agent-side behaviour (prompts, tools, `[[choices:...]]` output) | | ✅ |
 
-1. **`scripts/start_app.py`:** clone this repo at a pinned tag instead of cloning and patching the template (diff below).
-2. **Delete `scripts/patch_frontend.py`** and **`frontend-oxygen/`.** Their contents now live here (`client/src/components/choice-form.tsx`, `message.tsx`, `messages.tsx`).
-3. Nothing else references them. `app.yaml`, `API_PROXY` and `CHAT_APP_PORT` stay as they are.
+UI bugs or requests: open an issue or PR on the frontend repo. Each fix ships as a new tag, and taking it is a one-line bump in the agent repo.
+
+## Releases
+
+| Tag | Contents |
+|---|---|
+| `v1.0.0` | Template plus the Oxygen UI: ChoiceForm, collapsed tool cards, auto-scroll. Fixes for ISS-01, 03, 04 and 05: per-message error boundary, ChoiceForm spec validation, "Response interrupted" with Retry. |
+| `v1.1.0` | **ISS-08:** the form unlocks after a failed send and keeps the selection; the failed answer is removed from history. **ISS-10:** Stop cancels the agent request. **ISS-09:** elapsed time on running tool cards. **ISS-12:** no cross-origin API access in production. |
+
+## Try it on a branch
+
+1. In the agent repo, branch from your main line: `git checkout -b test/oxygen-frontend`.
+2. Apply the `scripts/start_app.py` change below, then delete `scripts/patch_frontend.py` and `frontend-oxygen/`.
+3. Delete any old `e2e-chatbot-app-next/` folder. An existing folder is used as-is, so the old patched template would keep running.
+4. Check `.env` (see [Configuration](#configuration)), then run `uv run start-app` and open http://localhost:8000.
+5. Work through the [test checklist](#test-checklist).
+6. Optionally, deploy the branch to your dev target (`databricks bundle deploy`) and repeat the checklist there.
+
+## Configuration
+
+| Variable | Needed for | Notes |
+|---|---|---|
+| `OXYGEN_FRONTEND_REF` | Which UI version to clone | Defaults to `FRONTEND_REF` in `start_app.py` (`v1.1.0`). Can be any tag or branch of the frontend repo |
+| `OXYGEN_FRONTEND_REPO` | Where to clone from | Defaults to `https://github.com/Manojooo7/oxygen-chat-app.git` |
+| `PGHOST`, `PGUSER`, `PGDATABASE`, `PGPORT` | Chat history (sidebar, reopening chats, ISS-08 history cleanup) | Locally: your Lakebase instance, with the CLI login as the password. Deployed: the app's database resource sets them. Without them the UI runs in **ephemeral mode** ("Chat history is disabled") |
+| `MLFLOW_EXPERIMENT_ID` | Thumbs up/down feedback | Already in the agent's `app.yaml` and `.env`. Without it, feedback shows as disabled |
+| `API_PROXY` | UI → agent calls | Set by `start_app.py` (`http://localhost:<port>/invocations`). No change |
+
+`start_app.py` loads the agent's `.env`, and the UI process inherits it, so the frontend needs no `.env` of its own.
+
+## Change to `scripts/start_app.py`
 
 Behaviour after the change:
-- Clones `OXYGEN_FRONTEND_REPO` (default `https://github.com/Manojooo7/oxygen-chat-app.git`) at `OXYGEN_FRONTEND_REF` (default `v1.0.0`) with `git clone --depth 1 --branch <ref>`. Both can be overridden in `.env`.
-- An existing `e2e-chatbot-app-next/` folder is used as-is, so a developer can drop a local checkout of this repo there.
+- It clones `OXYGEN_FRONTEND_REPO` at `OXYGEN_FRONTEND_REF` with `git clone --depth 1 --branch <ref>`.
+- An existing `e2e-chatbot-app-next/` folder is used as-is, so a developer can drop a local checkout of the frontend repo there.
 - **A missing UI now fails the start (exit 1)** instead of silently running backend-only. `--no-ui` still runs the backend alone.
-
-### Diff (`scripts/start_app.py`)
 
 ```diff
 @@ imports
@@ -31,7 +65,7 @@ Behaviour after the change:
 +# Oxygen chat UI: our vendored copy of databricks/app-templates e2e-chatbot-app-next.
 +# Pinned to a tag; override with OXYGEN_FRONTEND_REF / OXYGEN_FRONTEND_REPO in .env.
 +FRONTEND_REPO = "https://github.com/Manojooo7/oxygen-chat-app.git"
-+FRONTEND_REF = "v1.0.0"
++FRONTEND_REF = "v1.1.0"
 @@ class ProcessManager
      def clone_frontend_if_needed(self):
 -        (the whole body: sparse clone of databricks/app-templates, checkout of
@@ -85,32 +119,54 @@ Behaviour after the change:
 -                print(f"[oxygen patch] built bundle has choices code: {has_form} ({len(dist_js)} js files)")
 ```
 
-## Before merging it
+**Updating the UI later:** the frontend owner tags a new release, and you change `FRONTEND_REF` (or set `OXYGEN_FRONTEND_REF` in `.env` to try it first).
 
-- **The tag must exist.** `v1.0.0` is created in this repo after the high-priority-fixes PR is merged into `main`. Until then, set `OXYGEN_FRONTEND_REF=main` (or a branch) in `.env` to try it.
-- **Repo location / visibility:** this repo is currently **public on a personal GitHub account**, which is why Databricks Apps can clone it without credentials. If it moves into the `BWT3-EMU` org or goes private, update `OXYGEN_FRONTEND_REPO` and give the app a way to authenticate the clone.
-- **Updating the UI later:** merge here → new tag (`v1.0.1`, …) → bump `FRONTEND_REF` in the agent repo. Each UI change is then a one-line, reviewable bump.
+## Test checklist
 
-## How it was tested
+Run it at http://localhost:8000 (locally) or on the deployed dev app.
 
-- Logic check (scratch folder): clones at a given ref; reuses an existing folder; a missing tag fails cleanly; `run()` then exits 1.
-- End to end on Windows with `OXYGEN_FRONTEND_REF=feature/high-priority-fixes`: `uv run start-app` → clone → `npm install` / `build` → full deck for MIDNIGHT MOTIVE (P18-49, P2+, Big Data, Composite, L7, 2025-01-01 to 2025-03-31). The ChoiceForm rendered and sent choices, Oxygen tool cards started collapsed, sections 1–3 completed, and the report link appeared.
-- That Windows run also used some local-only fixes (`npm.cmd`, UTF-8 npm output, kaleido version) just to run the app on a Windows laptop. They are **not requested here** and nothing in this handover depends on them. Databricks Apps runs on Linux.
+| # | Check | Expected |
+|---|---|---|
+| 1 | Start the app | Log shows `Cloning Oxygen frontend ... at v1.1.0`, then npm install/build, then both servers ready |
+| 2 | Generate a deck (e.g. MIDNIGHT MOTIVE, P18-49 and P2+, Big Data, Composite, L7, 2025-01-01 to 2025-03-31) | The ChoiceForm renders. Tool cards start collapsed and show elapsed time while running. Sections save and the report link appears |
+| 3 | Open the report link | The report preview opens; PDF and PPT download |
+| 4 | Click Stop during a reply | The reply stops with no error toast. The agent log shows no further `save_section` for that request |
+| 5 | Refresh, then reopen the chat from the sidebar | The chat and the deck are still there (needs the database) |
+| 6 | Thumbs up/down on a reply | The vote stays selected and appears on the reply's trace in the MLflow experiment |
+| 7 | Stop the agent, then click the form's button | "Response interrupted" with Retry appears, and the form unlocks with the selection kept |
+| 8 | Restart the agent, resend from the form, then refresh | The agent answers. After the refresh the history holds **one** answer, not two |
 
-## Contract this repo keeps with the agent
+## How the frontend was tested (`v1.1.0`)
+
+- Client type-check passes.
+- Playwright, with the mocked agent: **118 passed, 10 skipped**. Of the remaining two:
+  - `routes/chat.test.ts`, "Ada can invoke chat generation", **also fails at `v1.0.0`**. The template's expected stream doesn't include the `data-traceId` line the mock now sends. It is test-only and not from the Oxygen changes; it will be fixed in the next release.
+  - `routes/token-forwarding.test.ts` is flaky under parallel load and passes on its own.
+- Manual tests on Windows against the real agent, with Lakebase and MLflow on:
+  - every item in the checklist above;
+  - a production build served through `:8000`.
+- The Windows run also used local-only fixes to `start_app.py` (`npm.cmd`, UTF-8 npm output, kaleido version), just to run the app on a Windows laptop. They are **not requested here**, and nothing in this handover depends on them. Databricks Apps runs on Linux.
+
+## Contract between the frontend and the agent
 
 | | |
 |---|---|
 | `API_PROXY` | Express sends model calls here (the agent's `http://localhost:8000/invocations`) |
 | Port | Express listens on `CHAT_APP_PORT` (3000) in production |
-| Routes | The agent proxies only `/`, `/favicon.ico`, `/ping`, `/assets/*`, `/api/*`, `/chat/*` to :3000 |
-| Start | `npm install` → `npm run build` → `npm run start` (the build now also runs `tsc --noEmit`) |
-| Text contract | The agent writes `[[choices:{json}]]`; the UI renders it as the ChoiceForm. Malformed specs are ignored (no form shown) |
-| Stop | The Stop button calls `POST /api/chat/:id/stop` (covered by the `/api/*` proxy rule), which aborts our request to `/invocations` (ISS-10) |
+| Routes | The agent proxies only `/`, `/favicon.ico`, `/ping`, `/assets/*`, `/api/*` and `/chat/*` to :3000. It serves `/report/*` itself |
+| Start | `npm install` → `npm run build` → `npm run start` (the build also runs `tsc --noEmit`) |
+| ChoiceForm | The agent writes `[[choices:{json}]]` in its text, and the UI renders it as the form. Malformed specs are ignored (no form is shown) |
+| Stop | The Stop button calls `POST /api/chat/:id/stop` (covered by the `/api/*` rule), which aborts the UI's request to `/invocations` (ISS-10) |
+| Conversation id | The UI sends the chat id to the agent in the `CONTEXT_HEADER_CONVERSATION_ID` header |
 
-## Questions for the agent team
+## Open questions for the agent team
 
-Three tracker items depend on the agent side. What we found in the agent repo, and what we need to know.
+### Setup and deployment
+
+1. **Repo location:** the frontend repo is **public on a personal GitHub account**, which is why Databricks Apps can clone it without credentials. Should it move into the `BWT3-EMU` org? If it moves or goes private, `OXYGEN_FRONTEND_REPO` changes and the app needs a way to authenticate the clone.
+2. **Clone at deploy time:** the app clones from GitHub on every start. Is outbound access to github.com guaranteed in the deployed app? If not, we can vendor the UI into the bundle or build it in CI.
+3. **Database and MLflow in the deployed app:** please confirm the deployed app has the Lakebase resource bound (`PG*` set) and `MLFLOW_EXPERIMENT_ID` set. Chat history and feedback depend on them.
+4. **Scaling:** Stop (ISS-10) and stream resume keep in-flight requests in the UI server's memory, so they assume **one** app instance (today's setup). Will the app ever run more than one instance?
 
 ### ISS-02: plotly version (chart export), High, no owner yet
 
@@ -133,12 +189,20 @@ What we found:
 
 Questions:
 1. Where exactly is the 300 s limit (Databricks Apps proxy, load balancer, other), and is it a **total** request time or an **idle** time with no bytes sent?
-2. If it is idle time: can the agent send keep-alive / progress events during long tools (e.g. every 15–30 s while a Nielsen query or chart render runs)? The UI can show progress text once such events exist (ISS-09 second half).
+2. If it is idle time: can the agent send keep-alive or progress events during long tools (e.g. every 15–30 s while a Nielsen query or chart render runs)? The UI can show progress text once such events exist (the second half of ISS-09).
 3. If it is total time: can it be raised for this app, or should a deck be split into several shorter requests (e.g. one per section)?
 4. What are the slowest step and a full deck's total time in production today?
-5. When the limit hits, what is left behind: a half-written report session, and can the user continue from it?
+5. When the limit hits, what is left behind: a half-written report session? Can the user continue from it?
 
-Already covered on our side: a cut connection shows **"Response interrupted." + Retry** (ISS-05), and running tool cards show elapsed time (ISS-09). Only the agent / platform side can make long decks finish.
+Already covered on the UI side: a cut connection shows **"Response interrupted."** with Retry (ISS-05), and running tool cards show elapsed time (ISS-09). Only the agent or platform side can make long decks finish.
+
+### ISS-14: who may open a report link, Medium
+
+Report links (`/report/<session_id>`, plus `/pdf` and `/pptx`) are served by the agent (`start_server.py:197`) with **no check on who asks**. Anyone who can reach the app and has the link can view and download the report. The id is a random UUID, so it can't be guessed, but it can be forwarded.
+
+Questions:
+1. Is that acceptable ("shareable link" within the workspace)? If yes, we just record the decision.
+2. If not: can the agent store the creator's user id with the report session and check `X-Forwarded-User` on `/report/*`? There is no UI change either way.
 
 ### ISS-15: re-sending the whole conversation on every request
 
@@ -149,12 +213,28 @@ What we found:
 
 | Hop | Sent today |
 |---|---|
-| Browser → our server | With the database (the deployed app has Lakebase bound): only the new message. Ephemeral mode (no database, local dev only): the whole conversation |
-| Our server → agent | Always the whole conversation (this is the part that matters in production) |
+| Browser → UI server | With the database (the deployed app): only the new message. Ephemeral mode (no database, local dev only): the whole conversation |
+| UI server → agent | Always the whole conversation (this is the part that matters in production) |
 
-So we cannot simply cut history on our side: it would break stage detection and lose the report `session_id`.
+So we cannot simply cut history on the UI side: it would break stage detection and lose the report `session_id`.
 
 Questions:
-1. Could the agent keep conversation history server-side, keyed by the conversation id header we already send (`CONTEXT_HEADER_CONVERSATION_ID`, see our `server/src/routes/chat.ts`), so we send only the new message?
+1. Could the agent keep conversation history server-side, keyed by the conversation id header we already send (`CONTEXT_HEADER_CONVERSATION_ID`), so we send only the new message?
 2. If not: may we shorten old tool outputs on our side using exactly your `_shrink_old_outputs` rule (same tools, older than the last user message, cut to 300 characters)? The agent would lose nothing it does not already drop. If yes, please tell us whenever that rule changes.
 3. Has a long deck in production ever hit a request-size limit?
+
+### ISS-16: ChoiceForm as a structured stream part, Medium
+
+Today the model writes `[[choices:{json}]]` in its text, and the UI parses it out. Since `v1.0.0` a malformed spec can't break the page, but then no form appears. Partial lines while streaming and `]]` inside the JSON (ISS-22) are further edge cases.
+
+Proposal: the agent emits the form as a separate, typed stream part (e.g. `data-choices`), built by code rather than written by the model. The UI renders it directly and keeps supporting the text format during the switch.
+
+Questions:
+1. Is the agent team open to this, and can the OpenAI Agents SDK stream a custom data part through `/invocations`?
+2. Who would own the agent side, and when?
+
+### ISS-18: a refresh during a running deck, Medium
+
+With the database, finished chats survive a refresh. A deck **in progress** survives only while the UI server process lives: it is saved when the reply finishes, and resuming reads the server's in-memory stream cache. A restart or redeploy mid-deck loses the running reply. The agent may still finish and save sections in the report session.
+
+Question: is that acceptable, or should a running deck survive a restart? That would need the agent to expose the session's progress so the UI can pick it up again.
