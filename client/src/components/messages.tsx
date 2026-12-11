@@ -229,6 +229,9 @@ export const Messages = memo(PureMessages, (prevProps, nextProps) => {
     return false;
   }
 
+  // Oxygen: e.g. Stop while waiting (submitted -> ready) changes no message;
+  // without this the "Generating response" placeholder stays on screen.
+  if (prevProps.status !== nextProps.status) return false;
   if (prevProps.selectedModelId !== nextProps.selectedModelId) return false;
   if (prevProps.sendFailed !== nextProps.sendFailed) return false;
   if (prevProps.messages.length !== nextProps.messages.length) return false;

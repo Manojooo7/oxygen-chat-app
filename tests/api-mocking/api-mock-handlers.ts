@@ -324,6 +324,15 @@ export const handlers = [
       );
     }
 
+    // Oxygen: a long reply (~3 s at 100 ms per chunk) so a test can press Stop
+    // while it streams. It ends with "END" so a test can tell it finished.
+    if (isStreaming && inputContains(body, 'slow answer')) {
+      const words = Array.from({ length: 29 }, (_, i) => `word${i + 1} `);
+      return createMockStreamResponse(
+        mockResponsesApiMultiDeltaTextStream([...words, 'END'], streamTraceId),
+      );
+    }
+
     // Default response: split text into per-word chunks to replicate real streaming
     // (one response.output_text.delta per token). Pass streamTraceId so the
     // response.output_item.done event includes trace data when the request
