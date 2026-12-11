@@ -23,6 +23,14 @@ To see the raw diff, run `git diff 4665ade..main`. Use `4665ade..feature/show-ch
 | Build | The client build runs a TypeScript check | ISS-03 | v1.0.0 |
 | Dev server | `/report` is proxied to the agent | none | v1.1.0 |
 | Tests | ChoiceForm unit and e2e tests, elapsed-time unit tests, fake-agent replies | ISS-03, 08, 09 | v1.0.0, v1.1.0 |
+| Frontend | Only the streaming message re-renders (the DataStream context is no longer used) | ISS-11 | v1.2.0 |
+| Frontend | The unused file-upload code is removed | ISS-19 | v1.2.0 |
+| Frontend + backend | An early Stop clears the UI and skips the agent call | ISS-10 follow-up | v1.2.0 |
+| Frontend | One scroll mechanism for the chat | ISS-20 | v1.2.0 |
+| Frontend | A placeholder shows until the ChoiceForm is usable; no jump after sending | none | v1.2.0 |
+| Frontend | `useAppConfig()` is used directly; the deprecated `useConfig()` is removed | ISS-21 | v1.2.0 |
+| Frontend | Each ChoiceForm keeps its own radio group | ISS-22 | v1.2.0 |
+| Tests | Chat route fixture matches the stream the server sends | none | v1.2.0 |
 | Frontend | The ChoiceForm can be drawn from a `show_choices` tool call | ISS-16 | Branch `feature/show-choices-tool`, not merged |
 
 ---
@@ -50,14 +58,14 @@ File: `message.tsx` (`isOxygenTool`).
 
 ### The chat follows new output (Oxygen)
 
-File: `messages.tsx`.
+File: `client/src/hooks/use-scroll-to-bottom.tsx` (since v1.2.0; before, `messages.tsx`).
 
 **What:**
 - While an answer streams, the chat stays scrolled to the bottom.
-- It stops following as soon as the user scrolls up (mouse wheel, touch, arrow keys, Page Up or Home).
-- Scrolling back near the bottom turns it on again.
+- It stops following as soon as the user scrolls up (mouse wheel, touch, arrow keys, Page Up, Home or the scrollbar).
+- Scrolling back near the bottom, sending a message or pressing ↓ turns it on again.
 
-**Why:** long decks stream for minutes, and the template didn't keep up with growing tool cards and text.
+**Why:** long decks stream for minutes, and the template didn't keep up with growing tool cards and text. See ISS-20 below for how this became the only scroll logic.
 
 ### The ChoiceForm spec is validated; each message has its own error boundary (ISS-04)
 
@@ -123,6 +131,76 @@ Files: `client/src/lib/tool-elapsed.ts` (new), `client/src/components/elements/t
 
 **Why:** deck steps can take minutes. Without a timer, the user can't tell a slow step from a stuck one. The second half of ISS-09, progress text, needs progress events from the agent.
 
+### Only the streaming message re-renders (ISS-11)
+
+Files: `App.tsx`, `chat.tsx`, `message.tsx`, `messages.tsx`; `data-stream-provider.tsx` kept.
+
+**What:**
+- The app no longer writes data parts into `DataStreamProvider` or reads it.
+- `data-stream-provider.tsx` stays in the repo, unused, with a header comment on its likely origin (the artifacts panel in Vercel's chatbot) and how to reuse it safely. Comments mark where it was called.
+
+**Why:** nothing ever read the stored data, but every data part re-rendered the whole message list. While a second answer streamed, older messages went from 1–3 re-renders to 0–2.
+
+### The unused file-upload code is removed (ISS-19)
+
+Files: `multimodal-input.tsx`, `chat.tsx`, `tests/pages/chat.ts`.
+
+**What:**
+- The upload function, attachment state, hidden file input and preview are removed from the input box. A comment points to the original: `git show 4665ade:client/src/components/multimodal-input.tsx`.
+- Messages that already contain file parts still display them.
+
+**Why:** nothing opened the file picker, and the server has no `/api/files/upload` route. Real upload would also need a storage route and agent support for files.
+
+### An early Stop clears the "Generating response" placeholder (ISS-10 follow-up)
+
+File: `messages.tsx`.
+
+**What:** the message list re-renders when the chat status changes, even if no message changed.
+
+**Why:** after a Stop while waiting for the first reply, the status went back to ready but the list didn't redraw, so the placeholder stayed until an unrelated update. The server half of this fix is under ISS-10 below.
+
+### One scroll mechanism (ISS-20)
+
+Files: `client/src/hooks/use-scroll-to-bottom.tsx`, `use-messages.tsx`, `messages.tsx`, `multimodal-input.tsx`.
+
+**What:**
+- The template's scroll hook (two copies), Oxygen's follow code and two scroll-on-send effects are now one hook. It follows output, lets go when the user scrolls up, sticks again on send or ↓, and drives the ↓ button.
+- The input box's copy of the hook was never attached to the list, so its ↓ button never showed. It is removed; the list's ↓ button carries `data-testid="scroll-to-bottom-button"`.
+- The hook also follows when the list box itself gets shorter (the input area grows after an answer), which left the view a few pixels above the bottom.
+- The `use-stick-to-bottom` library inside `Conversation` stays. Its element never scrolls (the outer box does), so it has no effect.
+
+**Why:** one send scrolled three times, and the mechanisms could fight each other.
+
+### A placeholder until the ChoiceForm is usable; no jump after sending
+
+Files: `choice-form.tsx`, `message.tsx`, `messages.tsx`, `use-messages.tsx`.
+
+**What:**
+- While the latest reply contains a `[[choices:` line and is still streaming, a skeleton placeholder shows instead of a disabled form. The form appears once it can be used.
+- The template's `min-h-96` on the newest answer (its "scroll padding") is removed.
+- A message re-renders when it stops being the latest, so the ChoiceForm locks and unlocks correctly. The removed padding prop used to trigger this by accident.
+
+**Why:** a greyed-out form looked broken. The 384px minimum height made the answer a mostly empty block as soon as the agent started replying, and the chat scrolled down into it.
+
+### `useAppConfig()` is used directly (ISS-21)
+
+Files: `chat-header.tsx`, `sidebar-history.tsx`; `hooks/use-config.ts` deleted.
+
+**What:** both components call `useAppConfig()` from `AppConfigContext`. The deprecated `useConfig()` alias, which only returned `useAppConfig()`, is deleted.
+
+**Why:** one way to read the config, and no deprecated code.
+
+### Each ChoiceForm keeps its own radio group (ISS-22)
+
+File: `choice-form.tsx`.
+
+**What:**
+- Radio names carry a per-form `useId()` prefix.
+- Option keys include the index.
+- A spec that repeats a group id is rejected like other malformed specs: the text shows and no form appears.
+
+**Why:** radio names were the bare group id, so two forms with a group `demo` shared one radio group, and picking in one cleared the other. Repeated labels or group ids from the model would give duplicate React keys or merged answers.
+
 ### The ChoiceForm from a `show_choices` tool call (ISS-16, not merged)
 
 Files: `choice-form.tsx` and `message.tsx`, on branch `feature/show-choices-tool`.
@@ -157,7 +235,9 @@ Files: `server/src/routes/chat.ts` and `client/src/components/chat.tsx`.
 
 **Why:** Stop used to stop only the browser from listening. The agent kept working and kept saving deck sections.
 
-**Limit:** the controllers live in one server's memory, so this assumes the app runs as one copy.
+**Early Stop (v1.2.0):** a Stop sent while the request was still setting up (access check, database loads and saves) found nothing to cancel, so the agent still answered and the answer was saved. The stop endpoint now remembers such a Stop for up to a minute. The request ends before calling the agent, but only if the Stop came from the same user and after the request started.
+
+**Limit:** the controllers and early Stops live in one server's memory, so this assumes the app runs as one copy. A Stop that reaches the server before the message request itself is ignored.
 
 ### No cross-origin API access in production (ISS-12)
 
@@ -221,15 +301,22 @@ File: `packages/core/src/types.ts`.
 | `tests/e2e/choice-form.test.ts`: agent unreachable | The Retry banner shows, the form unlocks, and the failed answer is dropped | ISS-08 |
 | `tests/e2e/choice-form.test.ts`: tool call (branch only) | The form is drawn from a `show_choices` tool call, with no tool card | ISS-16 |
 | `tests/unit/tool-elapsed.test.ts` | The elapsed-time rules: ticking, freezing, under 1 s, and a tool already running at page load | ISS-09 |
+| `tests/routes/chat-stop.test.ts` | Stop on one chat leaves the same user's other chat streaming; another user can't stop a chat | ISS-10 |
+| `tests/e2e/choice-form.test.ts`: placeholder | A placeholder shows while the reply streams, then the usable form | none |
+| `tests/e2e/choice-form.test.ts`: two forms | Two forms on the page keep separate selections | ISS-22 |
+| `tests/unit/choice-form.test.ts`: repeated group id | A spec with a repeated group id gives no form | ISS-22 |
+| `tests/e2e/chat.test.ts`: two scroll tests | Auto-scroll after sending; the ↓ button appears when scrolled up and hides on click. Template tests, turned on (they were `fixme`) | ISS-20 |
 
 The fake agent in `tests/api-mocking/api-mock-handlers.ts` (helpers in `tests/helpers.ts`) has new replies for these tests:
 - a reply with a `[[choices:` line;
 - an HTTP 500 for one form answer;
-- a `show_choices` tool call.
+- a `show_choices` tool call;
+- a slow reply (`slow answer`) that a test can stop mid-stream;
+- a form reply that keeps streaming after the `[[choices:` line (`trigger slow choice form`).
 
 The route test "Ada can invoke chat generation" had failed since the template import. Its fixture (`tests/prompts/routes.ts`) expected a `finish` part, but the template's server sends none in the normal streaming path (`sendFinish: false`). The fixture now matches what the server sends. No app code changed.
 
-Results on `v1.1.0`: 118 passed and 10 skipped, plus that one fixture failure, now fixed. The token-forwarding route test can be flaky under load; it passes on retry.
+Results on `v1.1.0`: 118 passed and 10 skipped, plus that one fixture failure, now fixed. On `v1.2.0`: 125 passed and 8 skipped before the fixture fix, which adds one more pass. The token-forwarding route test can be flaky under load; it passes on retry.
 
 ---
 
