@@ -1,12 +1,5 @@
 import { PreviewMessage, AwaitingResponseMessage } from './message';
-import {
-  Component,
-  type ErrorInfo,
-  type ReactNode,
-  memo,
-  useEffect,
-  useRef,
-} from 'react';
+import { Component, type ErrorInfo, type ReactNode, memo } from 'react';
 import equal from 'fast-deep-equal';
 import type { UseChatHelpers } from '@ai-sdk/react';
 import { useMessages } from '@/hooks/use-messages';
@@ -78,7 +71,6 @@ function PureMessages({
     endRef: messagesEndRef,
     isAtBottom,
     scrollToBottom,
-    hasSentMessage,
   } = useMessages({
     status,
   });
@@ -86,79 +78,8 @@ function PureMessages({
   // Oxygen (ISS-11): a useDataStream() call was here (unused; it re-rendered
   // the list per data part). See components/data-stream-provider.tsx.
 
-  // Oxygen: follow new output. Stay at the bottom unless the user scrolls up.
-  const oxyStick = useRef(true);
-  useEffect(() => {
-    const box = messagesContainerRef.current;
-    if (!box) return;
-    let lastTop = box.scrollTop;
-    let touchY = 0;
-    const gap = () => box.scrollHeight - box.scrollTop - box.clientHeight;
-    const onScroll = () => {
-      if (gap() < 80) oxyStick.current = true;
-      else if (box.scrollTop < lastTop - 2) oxyStick.current = false;
-      lastTop = box.scrollTop;
-    };
-    const onWheel = (e: WheelEvent) => {
-      if (e.deltaY < 0) oxyStick.current = false;
-    };
-    const onTouchStart = (e: TouchEvent) => {
-      touchY = e.touches[0]?.clientY ?? 0;
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      const y = e.touches[0]?.clientY ?? 0;
-      if (y > touchY + 6) oxyStick.current = false;
-      touchY = y;
-    };
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (el && (/^(INPUT|TEXTAREA)$/.test(el.tagName) || el.isContentEditable))
-        return;
-      if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home')
-        oxyStick.current = false;
-    };
-    box.addEventListener('scroll', onScroll, { passive: true });
-    box.addEventListener('wheel', onWheel, { passive: true });
-    box.addEventListener('touchstart', onTouchStart, { passive: true });
-    box.addEventListener('touchmove', onTouchMove, { passive: true });
-    window.addEventListener('keydown', onKey);
-    const content = box.firstElementChild;
-    const ro = new ResizeObserver(() => {
-      if (oxyStick.current) box.scrollTop = box.scrollHeight;
-    });
-    if (content) ro.observe(content);
-    return () => {
-      box.removeEventListener('scroll', onScroll);
-      box.removeEventListener('wheel', onWheel);
-      box.removeEventListener('touchstart', onTouchStart);
-      box.removeEventListener('touchmove', onTouchMove);
-      window.removeEventListener('keydown', onKey);
-      ro.disconnect();
-    };
-  }, [messagesContainerRef]);
-
-  // Oxygen: a new message from the user always jumps to the bottom and follows again
-  useEffect(() => {
-    if (status === 'submitted') {
-      oxyStick.current = true;
-      const box = messagesContainerRef.current;
-      if (box) box.scrollTop = box.scrollHeight;
-    }
-  }, [status, messagesContainerRef]);
-
-  useEffect(() => {
-    if (status === 'submitted') {
-      requestAnimationFrame(() => {
-        const container = messagesContainerRef.current;
-        if (container) {
-          container.scrollTo({
-            top: container.scrollHeight,
-            behavior: 'smooth',
-          });
-        }
-      });
-    }
-  }, [status, messagesContainerRef]);
+  // Oxygen (ISS-20): follow-output and scroll-on-send now live only in
+  // hooks/use-scroll-to-bottom.tsx (three copies used to run here).
 
   return (
     <div
@@ -187,9 +108,6 @@ function PureMessages({
                 sendMessage={sendMessage}
                 regenerate={regenerate}
                 isReadonly={isReadonly}
-                requiresScrollPadding={
-                  hasSentMessage && index === messages.length - 1
-                }
                 initialFeedback={feedback[message.id]}
               />
             </MessageErrorBoundary>
@@ -214,6 +132,7 @@ function PureMessages({
           className="-translate-x-1/2 absolute bottom-52 left-1/2 z-10 rounded-full border bg-background p-2 shadow-lg transition-colors hover:bg-muted"
           onClick={() => scrollToBottom('smooth')}
           type="button"
+          data-testid="scroll-to-bottom-button"
           aria-label="Scroll to bottom"
         >
           <ArrowDownIcon className="size-4" />

@@ -20,9 +20,7 @@ import {
   PromptInputSubmit,
 } from './elements/prompt-input';
 import type { UseChatHelpers } from '@ai-sdk/react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowDown, StopCircleIcon } from 'lucide-react';
-import { useScrollToBottom } from '@/hooks/use-scroll-to-bottom';
+import { StopCircleIcon } from 'lucide-react';
 import type { VisibilityType } from './visibility-selector';
 import type { ChatMessage } from '@chat-template/core';
 import { softNavigateToChatId } from '@/lib/navigation';
@@ -128,41 +126,11 @@ function PureMultimodalInput({
     resetHeight,
   ]);
 
-  const { isAtBottom, scrollToBottom } = useScrollToBottom();
-
-  useEffect(() => {
-    if (status === 'submitted') {
-      scrollToBottom();
-    }
-  }, [status, scrollToBottom]);
-
+  // Oxygen (ISS-20): a second scroll hook and ↓ button lived here. The hook was
+  // never attached to the message list, so the button never showed; the
+  // list's own ↓ button (messages.tsx) is the one in use.
   return (
     <div className="relative flex w-full flex-col gap-4">
-      <AnimatePresence>
-        {!isAtBottom && (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 10 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-            className="-top-12 -translate-x-1/2 absolute left-1/2 z-50"
-          >
-            <Button
-              data-testid="scroll-to-bottom-button"
-              className="rounded-full"
-              size="icon"
-              variant="outline"
-              onClick={(event) => {
-                event.preventDefault();
-                scrollToBottom();
-              }}
-            >
-              <ArrowDown />
-            </Button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       <div className="w-full rounded-[24px] border-4 border-black/[0.02] dark:border-white/[0.02]">
         <PromptInput
           className="rounded-[24px] border border-black/[0.08] bg-background/75 p-4 backdrop-blur-sm transition-all duration-200 dark:border-white/[0.08]"
@@ -208,7 +176,6 @@ function PureMultimodalInput({
             )}
           </PromptInputToolbar>
         </PromptInput>
-
       </div>
 
       <p className="-mt-2 text-center text-sm text-muted-foreground">
