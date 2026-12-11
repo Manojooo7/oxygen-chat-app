@@ -68,8 +68,10 @@ export const TEST_PROMPTS = {
         'data: [DONE]',
       ],
       // Multi-delta: one chunk per word, matching mockResponsesApiMultiDeltaTextStream.
-      // The server appends a data-traceId part after all model chunks so the client
-      // knows whether MLflow feedback is supported for this message.
+      // The server writes a data-traceId part after all model chunks so the client
+      // knows whether MLflow feedback is supported for this message. The normal
+      // streaming path sends no "finish" part (sendFinish: false in chat.ts);
+      // only the generateText fallback writes one.
       expectedSSE: [
         'data: {"type":"start","messageId":"STATIC_MESSAGE_ID"}',
         'data: {"type":"start-step"}',
@@ -80,7 +82,6 @@ export const TEST_PROMPTS = {
         'data: {"type":"text-delta","id":"STATIC_ID","delta":" duh!"}',
         'data: {"type":"text-end","id":"STATIC_ID"}',
         'data: {"type":"finish-step"}',
-        'data: {"type":"finish","finishReason":"stop"}',
         'data: {"type":"data-traceId",',
         'data: [DONE]',
       ],
