@@ -90,6 +90,7 @@ Behaviour after the change:
 - **The tag must exist.** `v1.0.0` is created in this repo after the high-priority-fixes PR is merged into `main`. Until then, set `OXYGEN_FRONTEND_REF=main` (or a branch) in `.env` to try it.
 - **Repo location / visibility:** this repo is currently **public on a personal GitHub account**, which is why Databricks Apps can clone it without credentials. If it moves into the `BWT3-EMU` org or goes private, update `OXYGEN_FRONTEND_REPO` and give the app a way to authenticate the clone.
 - **Updating the UI later:** merge here → new tag (`v1.0.1`, …) → bump `FRONTEND_REF` in the agent repo. Each UI change is then a one-line, reviewable bump.
+- **Latest UI release: `v1.2.0`.** Low-priority fixes: smoother rendering and scrolling, a placeholder until the ChoiceForm is usable, an early Stop that really stops the agent call, and separate radio groups per form. To use it, change `OXYGEN_FRONTEND_REF` (or `FRONTEND_REF`) from `v1.1.0` to `v1.2.0`. No other agent-side change is needed, and the contract below is unchanged. Details are in `docs/changes-from-template.md`.
 
 ## How it was tested
 
