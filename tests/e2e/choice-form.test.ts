@@ -4,6 +4,23 @@ import { test, expect } from '../fixtures';
 // The mock model (tests/api-mocking) answers "trigger choice form" with a
 // reply ending in a [[choices:...]] line.
 test.describe('Oxygen ChoiceForm', () => {
+  test('shows a placeholder while streaming, then the usable form', async ({
+    page,
+  }) => {
+    const chatPage = new ChatPage(page);
+    await chatPage.createNewChat();
+    await chatPage.sendUserMessage('Trigger slow choice form');
+
+    const placeholder = page.getByTestId('choice-form-placeholder');
+    await expect(placeholder).toBeVisible();
+    await expect(page.getByTestId('choice-form')).toHaveCount(0);
+
+    await chatPage.isGenerationComplete();
+    await expect(placeholder).toHaveCount(0);
+    const form = page.getByTestId('choice-form');
+    await expect(form.getByLabel('P2+')).toBeEnabled();
+  });
+
   test('renders the form, hides the raw line, sends the choice', async ({
     page,
   }) => {

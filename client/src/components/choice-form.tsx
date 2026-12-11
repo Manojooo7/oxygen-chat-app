@@ -25,6 +25,9 @@ const START = '[[choices:';
  * This splits that line from the visible text. While the line is still
  * streaming in (no closing brackets yet) it is hidden, so no raw code shows.
  */
+// True once the reply has started its [[choices: line (complete or not).
+export const hasChoices = (raw: string) => raw.includes(START);
+
 export function extractChoices(raw: string): {
   text: string;
   spec: ChoiceSpec | null;
