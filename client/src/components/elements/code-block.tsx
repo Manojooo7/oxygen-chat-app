@@ -1,11 +1,17 @@
 import { cn } from '@/lib/utils';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { createContext } from 'react';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { PrismLight as SyntaxHighlighter } from 'react-syntax-highlighter';
+import json from 'react-syntax-highlighter/dist/esm/languages/prism/json';
 import {
   oneDark,
   oneLight,
 } from 'react-syntax-highlighter/dist/esm/styles/prism';
+
+// Oxygen (ISS-13): the full Prism build bundles every language (~800 KB of
+// source). Code blocks only show tool input as JSON; register more languages
+// here if that changes.
+SyntaxHighlighter.registerLanguage('json', json);
 
 type CodeBlockContextType = {
   code: string;

@@ -54,5 +54,14 @@ export default defineConfig({
   build: {
     outDir: "dist",
     sourcemap: false,
+    rollupOptions: {
+      // Oxygen (ISS-13): each icon file sets `X.displayName = ...` at the top
+      // level, which the bundler treats as a side effect, so all 446 icons were
+      // bundled though the app uses about 20. Icon files have no real side
+      // effects, so unused ones can be dropped.
+      treeshake: {
+        moduleSideEffects: (id) => !/[\\/]src[\\/]components[\\/]icons[\\/]/.test(id),
+      },
+    },
   },
 });
