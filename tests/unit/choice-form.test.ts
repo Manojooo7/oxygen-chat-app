@@ -22,6 +22,17 @@ test.describe('extractChoices', () => {
     expect(r).toEqual({ text: 'Before', spec: null });
   });
 
+  test('"]]" inside the JSON: the line still parses (ISS-22)', () => {
+    const g = {
+      id: 'ep',
+      label: 'Episodes',
+      options: ['All', 'Only [[pilot]]'],
+    };
+    const r = extractChoices(`Before ${line({ groups: [g] })} After`);
+    expect(r.spec).toEqual({ groups: [g] });
+    expect(r.text).toBe('Before  After');
+  });
+
   test('bad JSON: no spec, line removed', () => {
     const r = extractChoices('Before [[choices:{not json}]]');
     expect(r).toEqual({ text: 'Before', spec: null });
