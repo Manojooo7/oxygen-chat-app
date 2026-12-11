@@ -31,9 +31,9 @@ To see the raw diff, run `git diff 4665ade..main`. Use `4665ade..feature/show-ch
 | Frontend | `useAppConfig()` is used directly; the deprecated `useConfig()` is removed | ISS-21 | v1.2.0 |
 | Frontend | Each ChoiceForm keeps its own radio group | ISS-22 | v1.2.0 |
 | Tests | Chat route fixture matches the stream the server sends | none | v1.2.0 |
-| Build | The main JS file shrinks by a third (unused icons and Prism languages dropped) | ISS-13 | v1.3.0 (not tagged yet) |
-| Frontend | `message.tsx` is split into part renderers | ISS-17 | v1.3.0 (not tagged yet) |
-| Frontend | A ChoiceForm label may contain `]]` | ISS-22 | v1.3.0 (not tagged yet) |
+| Build | The main JS file shrinks by a third (unused icons and Prism languages dropped) | ISS-13 | v1.3.0 |
+| Frontend | `message.tsx` is split into part renderers | ISS-17 | v1.3.0 |
+| Frontend | A ChoiceForm label may contain `]]` | ISS-22 | v1.3.0 |
 | Frontend | The ChoiceForm can be drawn from a `show_choices` tool call | ISS-16 | Branch `feature/show-choices-tool`, not merged |
 
 ---
