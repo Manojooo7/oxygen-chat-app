@@ -332,6 +332,32 @@ export function mockResponsesApiMultiDeltaTextStream(
 }
 
 /**
+ * Oxygen (ISS-16): a short text, then a show_choices tool call whose
+ * arguments are the ChoiceForm spec, as a Responses API agent would send it.
+ */
+export function mockShowChoicesStream(text: string, spec: unknown): string[] {
+  const events = mockResponsesApiMultiDeltaTextStream([text]);
+  const callId = `call_${generateUUID()}`;
+  const completed = events.pop() as string; // response.completed stays last
+  events.push(
+    mockSSE({
+      item: {
+        type: 'function_call',
+        id: generateUUID(),
+        call_id: callId,
+        name: 'show_choices',
+        arguments: JSON.stringify({ spec }),
+      },
+      output_index: 1,
+      type: 'response.output_item.done',
+    }),
+    mockSSE({ type: 'function_call_output', call_id: callId, output: 'shown' }),
+    completed,
+  );
+  return events;
+}
+
+/**
  * Generate a default mock Responses API stream for a text response.
  * This is used when no special handling (like MCP approval) is needed.
  */

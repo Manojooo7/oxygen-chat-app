@@ -7,6 +7,7 @@ import {
   mockMlflowAgentServerStream,
   mockResponsesApiMultiDeltaTextStream,
   mockResponsesApiNonStreamingResponse,
+  mockShowChoicesStream,
   createMockImmediateStreamErrorResponse,
   createMockMidStreamErrorResponse,
 } from '../helpers';
@@ -308,6 +309,18 @@ export const handlers = [
     // generateText fallback alike → the reply holds only an error part.
     if (inputContains(body, 'pick a demo p18-49')) {
       return new HttpResponse(null, { status: 500 });
+    }
+
+    // Oxygen (ISS-16): the form sent as a show_choices tool call
+    if (isStreaming && inputContains(body, 'trigger tool choice form')) {
+      return createMockStreamResponse(
+        mockShowChoicesStream('Pick one:', {
+          groups: [
+            { id: 'demo', label: 'Pick a demo', options: ['P18-49', 'P2+'] },
+          ],
+          submit: 'Start',
+        }),
+      );
     }
 
     // Oxygen: reply ending with a [[choices:...]] line → ChoiceForm renders

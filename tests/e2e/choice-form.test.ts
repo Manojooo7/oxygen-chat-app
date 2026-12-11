@@ -25,6 +25,28 @@ test.describe('Oxygen ChoiceForm', () => {
     await expect(form.getByRole('button', { name: 'Sent' })).toBeDisabled();
   });
 
+  test('renders the form from a show_choices tool call (ISS-16)', async ({
+    page,
+  }) => {
+    const chatPage = new ChatPage(page);
+    await chatPage.createNewChat();
+    await chatPage.sendUserMessage('Trigger tool choice form');
+    await chatPage.isGenerationComplete();
+
+    // Drawn as the form, not as a tool card
+    const form = page.getByTestId('choice-form');
+    await expect(form).toBeVisible();
+    await expect(form.getByText('Pick a demo')).toBeVisible();
+    await expect(page.getByText('show_choices')).toHaveCount(0);
+
+    await form.getByLabel('P2+').check();
+    await form.getByRole('button', { name: 'Start' }).click();
+
+    const sent = await chatPage.getRecentUserMessage();
+    expect(sent.content).toContain('Pick a demo P2+');
+    await expect(form.getByRole('button', { name: 'Sent' })).toBeDisabled();
+  });
+
   test('a failed send re-enables the form and keeps the selection (ISS-08)', async ({
     page,
   }) => {

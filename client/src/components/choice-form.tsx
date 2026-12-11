@@ -48,7 +48,7 @@ const isOptStr = (v: unknown) => v === undefined || isStr(v);
 
 // The spec comes from model output, so check its shape before rendering:
 // a group without options would otherwise crash the whole chat.
-function isChoiceSpec(v: unknown): v is ChoiceSpec {
+export function isChoiceSpec(v: unknown): v is ChoiceSpec {
   const s = v as ChoiceSpec | null;
   return (
     typeof s === 'object' &&

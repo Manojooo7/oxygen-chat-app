@@ -43,11 +43,21 @@ import {
 } from '@/lib/tool-group-segments';
 import { Streamdown } from 'streamdown';
 import { useApproval } from '@/hooks/use-approval';
-import { ChoiceForm, extractChoices } from './choice-form';
+import {
+  ChoiceForm,
+  type ChoiceSpec,
+  extractChoices,
+  isChoiceSpec,
+} from './choice-form';
 import { deleteTrailingMessages } from '@/lib/actions';
 
 // Oxygen: every function-call card starts collapsed (this app is Oxygen only)
 const isOxygenTool = (_toolName: string, _input: unknown): boolean => true;
+
+// ISS-16: the agent may send the ChoiceForm as a show_choices tool call
+// (typed arguments) instead of a [[choices:...]] line in its text.
+const isShowChoicesPart = (part: ChatMessage['parts'][number]) =>
+  part.type === 'dynamic-tool' && part.toolName === 'show_choices';
 
 const PurePreviewMessage = ({
   message,
@@ -112,11 +122,27 @@ const PurePreviewMessage = ({
       createMessagePartSegments(
         message.parts.filter(
           (part) =>
-            part.type !== 'data-error' || isCredentialErrorMessage(part.data),
+            (part.type !== 'data-error' ||
+              isCredentialErrorMessage(part.data)) &&
+            !isShowChoicesPart(part), // drawn as a form, not a tool card
         ),
       ),
     [message.parts],
   );
+
+  // ISS-16: spec from a show_choices tool call, once its input is complete
+  const toolChoiceSpec = React.useMemo(() => {
+    if (message.role !== 'assistant') return null;
+    const part = message.parts.find(isShowChoicesPart);
+    if (
+      part?.type !== 'dynamic-tool' ||
+      (part.state !== 'input-available' && part.state !== 'output-available')
+    ) {
+      return null;
+    }
+    const spec = (part.input as { spec?: unknown } | undefined)?.spec;
+    return isChoiceSpec(spec) ? spec : null;
+  }, [message.role, message.parts]);
 
   const renderBlocks = React.useMemo(
     () => groupConsecutiveToolSegments(partSegments),
@@ -131,6 +157,34 @@ const PurePreviewMessage = ({
     // Only consider non-OAuth errors for this check
     return errorParts.length > 0 && nonErrorParts.length === 0;
   }, [message.parts, errorParts.length]);
+
+  const isLatest = allMessages[allMessages.length - 1]?.id === message.id;
+  // One ChoiceForm for both sources: a [[choices:...]] text line or a
+  // show_choices tool call (ISS-16).
+  const renderChoiceForm = (spec: ChoiceSpec) => (
+    <ChoiceForm
+      spec={spec}
+      disabled={!(isLatest || choiceRetry) || isLoading || isReadonly}
+      onSubmit={async (t) => {
+        if (choiceRetry) {
+          // Replace the failed answer (and any error reply)
+          // instead of adding another, in the saved history too.
+          const i = allMessages.findIndex((m) => m.id === message.id);
+          const failed = allMessages[i + 1];
+          if (failed) {
+            await deleteTrailingMessages({
+              messageId: failed.id,
+            }).catch(() => {});
+          }
+          setMessages((m) => m.slice(0, i + 1));
+        }
+        sendMessage({
+          role: 'user' as const,
+          parts: [{ type: 'text', text: t }],
+        });
+      }}
+    />
+  );
 
   return (
     <div
@@ -227,8 +281,6 @@ const PurePreviewMessage = ({
                         text: sanitizeText(joinMessagePartSegments(parts)),
                         spec: null,
                       };
-                const isLatest =
-                  allMessages[allMessages.length - 1]?.id === message.id;
                 return (
                   <div key={key} className="flex flex-col gap-3">
                     <MessageContent
@@ -242,34 +294,7 @@ const PurePreviewMessage = ({
                     >
                       <Response>{shownText}</Response>
                     </MessageContent>
-                    {choiceSpec && (
-                      <ChoiceForm
-                        spec={choiceSpec}
-                        disabled={
-                          !(isLatest || choiceRetry) || isLoading || isReadonly
-                        }
-                        onSubmit={async (t) => {
-                          if (choiceRetry) {
-                            // Replace the failed answer (and any error reply)
-                            // instead of adding another, in the saved history too.
-                            const i = allMessages.findIndex(
-                              (m) => m.id === message.id,
-                            );
-                            const failed = allMessages[i + 1];
-                            if (failed) {
-                              await deleteTrailingMessages({
-                                messageId: failed.id,
-                              }).catch(() => {});
-                            }
-                            setMessages((m) => m.slice(0, i + 1));
-                          }
-                          sendMessage({
-                            role: 'user' as const,
-                            parts: [{ type: 'text', text: t }],
-                          });
-                        }}
-                      />
-                    )}
+                    {choiceSpec && renderChoiceForm(choiceSpec)}
                   </div>
                 );
               }
@@ -325,6 +350,8 @@ const PurePreviewMessage = ({
               );
             }
           })}
+
+          {toolChoiceSpec && mode === 'view' && renderChoiceForm(toolChoiceSpec)}
 
           {!isReadonly && !hasOnlyErrors && (
             <MessageActions
