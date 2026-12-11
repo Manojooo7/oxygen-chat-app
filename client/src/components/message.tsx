@@ -26,7 +26,6 @@ import { MessageReasoning } from './message-reasoning';
 import { Shimmer } from './ui/shimmer';
 import type { UseChatHelpers } from '@ai-sdk/react';
 import type { ChatMessage, Feedback } from '@chat-template/core';
-import { useDataStream } from './data-stream-provider';
 import {
   createMessagePartSegments,
   formatNamePart,
@@ -43,7 +42,8 @@ import {
 } from '@/lib/tool-group-segments';
 import { Streamdown } from 'streamdown';
 import { useApproval } from '@/hooks/use-approval';
-import { ChoiceForm, extractChoices } from './choice-form';
+import { ChoiceForm, extractChoices, hasChoices } from './choice-form';
+import { Skeleton } from './ui/skeleton';
 import { deleteTrailingMessages } from '@/lib/actions';
 
 // Oxygen: every function-call card starts collapsed (this app is Oxygen only)
@@ -58,7 +58,6 @@ const PurePreviewMessage = ({
   sendMessage,
   regenerate,
   isReadonly,
-  requiresScrollPadding,
   initialFeedback,
   choiceRetry = false,
 }: {
@@ -70,7 +69,6 @@ const PurePreviewMessage = ({
   sendMessage: UseChatHelpers<ChatMessage>['sendMessage'];
   regenerate: UseChatHelpers<ChatMessage>['regenerate'];
   isReadonly: boolean;
-  requiresScrollPadding: boolean;
   initialFeedback?: Feedback;
   // The answer sent from this message's ChoiceForm failed: re-enable the form.
   choiceRetry?: boolean;
@@ -100,7 +98,9 @@ const PurePreviewMessage = ({
     [message.parts],
   );
 
-  useDataStream();
+  // Oxygen (ISS-11): a useDataStream() call was here. It subscribed every
+  // message to the unused data stream and re-rendered them all per data part.
+  // See components/data-stream-provider.tsx.
 
   const partSegments = React.useMemo(
     /**
@@ -152,7 +152,6 @@ const PurePreviewMessage = ({
         <div
           className={cn('flex min-w-0 flex-col gap-3', {
             'w-full': message.role === 'assistant' || mode === 'edit',
-            'min-h-96': message.role === 'assistant' && requiresScrollPadding,
             'max-w-[70%] sm:max-w-[min(fit-content,80%)]':
               message.role === 'user' && mode !== 'edit',
           })}
@@ -229,6 +228,13 @@ const PurePreviewMessage = ({
                       };
                 const isLatest =
                   allMessages[allMessages.length - 1]?.id === message.id;
+                // Oxygen: while the reply with the form is still streaming,
+                // show a placeholder instead of a form that can't be used yet.
+                const formPending =
+                  message.role === 'assistant' &&
+                  isLatest &&
+                  isLoading &&
+                  hasChoices(joinMessagePartSegments(parts));
                 return (
                   <div key={key} className="flex flex-col gap-3">
                     <MessageContent
@@ -242,7 +248,20 @@ const PurePreviewMessage = ({
                     >
                       <Response>{shownText}</Response>
                     </MessageContent>
-                    {choiceSpec && (
+                    {formPending && (
+                      <div
+                        data-testid="choice-form-placeholder"
+                        className="flex max-w-md flex-col gap-3 rounded-xl border p-4"
+                        aria-busy="true"
+                        aria-label="Loading options"
+                      >
+                        <Skeleton className="h-4 w-40" />
+                        <Skeleton className="h-4 w-56" />
+                        <Skeleton className="h-4 w-48" />
+                        <Skeleton className="h-8 w-24" />
+                      </div>
+                    )}
+                    {choiceSpec && !formPending && (
                       <ChoiceForm
                         spec={choiceSpec}
                         disabled={
@@ -367,9 +386,11 @@ export const PreviewMessage = memo(
       return false;
 
     if (prevProps.message.id !== nextProps.message.id) return false;
-    if (prevProps.requiresScrollPadding !== nextProps.requiresScrollPadding)
-      return false;
     if (prevProps.choiceRetry !== nextProps.choiceRetry) return false;
+    // The ChoiceForm locks once a later message exists (isLatest).
+    const isLast = (p: typeof prevProps) =>
+      p.allMessages[p.allMessages.length - 1]?.id === p.message.id;
+    if (isLast(prevProps) !== isLast(nextProps)) return false;
     if (!equal(prevProps.message.parts, nextProps.message.parts)) return false;
     if (
       prevProps.initialFeedback?.feedbackType !==

@@ -2,17 +2,14 @@ import type { UIMessage } from 'ai';
 import {
   useRef,
   useEffect,
-  useState,
   useCallback,
   type Dispatch,
   type SetStateAction,
-  type ChangeEvent,
   memo,
 } from 'react';
 import { toast } from 'sonner';
 import { useLocalStorage, useWindowSize } from 'usehooks-ts';
 
-import { PreviewAttachment } from './preview-attachment';
 import { Button } from './ui/button';
 import { SuggestedActions } from './suggested-actions';
 import {
@@ -22,13 +19,10 @@ import {
   PromptInputTools,
   PromptInputSubmit,
 } from './elements/prompt-input';
-import equal from 'fast-deep-equal';
 import type { UseChatHelpers } from '@ai-sdk/react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowDown, StopCircleIcon } from 'lucide-react';
-import { useScrollToBottom } from '@/hooks/use-scroll-to-bottom';
+import { StopCircleIcon } from 'lucide-react';
 import type { VisibilityType } from './visibility-selector';
-import type { Attachment, ChatMessage } from '@chat-template/core';
+import type { ChatMessage } from '@chat-template/core';
 import { softNavigateToChatId } from '@/lib/navigation';
 import { useAppConfig } from '@/contexts/AppConfigContext';
 import { DbIcon } from './ui/db-icon';
@@ -40,8 +34,6 @@ function PureMultimodalInput({
   setInput,
   status,
   stop,
-  attachments,
-  setAttachments,
   messages,
   setMessages,
   sendMessage,
@@ -52,8 +44,6 @@ function PureMultimodalInput({
   setInput: Dispatch<SetStateAction<string>>;
   status: UseChatHelpers<ChatMessage>['status'];
   stop: () => void;
-  attachments: Array<Attachment>;
-  setAttachments: Dispatch<SetStateAction<Array<Attachment>>>;
   messages: Array<UIMessage>;
   setMessages: UseChatHelpers<ChatMessage>['setMessages'];
   sendMessage: UseChatHelpers<ChatMessage>['sendMessage'];
@@ -105,29 +95,19 @@ function PureMultimodalInput({
     setInput(event.target.value);
   };
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [uploadQueue, setUploadQueue] = useState<Array<string>>([]);
-
+  // Oxygen (ISS-19): the template's file-upload code was removed. Nothing
+  // opened the file picker, and the server has no /api/files/upload route.
+  // The original code is in the template import: run
+  // `git show 4665ade:client/src/components/multimodal-input.tsx`.
+  // Real upload would also need a storage route and agent support for files.
   const submitForm = useCallback(() => {
     softNavigateToChatId(chatId, chatHistoryEnabled);
 
     sendMessage({
       role: 'user',
-      parts: [
-        ...attachments.map((attachment) => ({
-          type: 'file' as const,
-          url: attachment.url,
-          name: attachment.name,
-          mediaType: attachment.contentType,
-        })),
-        {
-          type: 'text',
-          text: input,
-        },
-      ],
+      parts: [{ type: 'text', text: input }],
     });
 
-    setAttachments([]);
     setLocalStorageInput('');
     resetHeight();
     setInput('');
@@ -138,9 +118,7 @@ function PureMultimodalInput({
   }, [
     input,
     setInput,
-    attachments,
     sendMessage,
-    setAttachments,
     setLocalStorageInput,
     width,
     chatId,
@@ -148,103 +126,11 @@ function PureMultimodalInput({
     resetHeight,
   ]);
 
-  const uploadFile = useCallback(async (file: File) => {
-    const formData = new FormData();
-    formData.append('file', file);
-
-    try {
-      const response = await fetch('/api/files/upload', {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        const { url, pathname, contentType } = data;
-
-        return {
-          url,
-          name: pathname,
-          contentType: contentType,
-        };
-      }
-      const { error } = await response.json();
-      toast.error(error);
-    } catch (_error) {
-      toast.error('Failed to upload file, please try again!');
-    }
-  }, []);
-
-  const handleFileChange = useCallback(
-    async (event: ChangeEvent<HTMLInputElement>) => {
-      const files = Array.from(event.target.files || []);
-
-      setUploadQueue(files.map((file) => file.name));
-
-      try {
-        const uploadPromises = files.map((file) => uploadFile(file));
-        const uploadedAttachments = await Promise.all(uploadPromises);
-        const successfullyUploadedAttachments = uploadedAttachments.filter(
-          (attachment) => attachment !== undefined,
-        );
-
-        setAttachments((currentAttachments) => [
-          ...currentAttachments,
-          ...successfullyUploadedAttachments,
-        ]);
-      } catch (error) {
-        console.error('Error uploading files!', error);
-      } finally {
-        setUploadQueue([]);
-      }
-    },
-    [setAttachments, uploadFile],
-  );
-
-  const { isAtBottom, scrollToBottom } = useScrollToBottom();
-
-  useEffect(() => {
-    if (status === 'submitted') {
-      scrollToBottom();
-    }
-  }, [status, scrollToBottom]);
-
+  // Oxygen (ISS-20): a second scroll hook and ↓ button lived here. The hook was
+  // never attached to the message list, so the button never showed; the
+  // list's own ↓ button (messages.tsx) is the one in use.
   return (
     <div className="relative flex w-full flex-col gap-4">
-      <AnimatePresence>
-        {!isAtBottom && (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 10 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-            className="-top-12 -translate-x-1/2 absolute left-1/2 z-50"
-          >
-            <Button
-              data-testid="scroll-to-bottom-button"
-              className="rounded-full"
-              size="icon"
-              variant="outline"
-              onClick={(event) => {
-                event.preventDefault();
-                scrollToBottom();
-              }}
-            >
-              <ArrowDown />
-            </Button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <input
-        type="file"
-        className="-top-4 -left-4 pointer-events-none fixed size-0.5 opacity-0"
-        ref={fileInputRef}
-        multiple
-        onChange={handleFileChange}
-        tabIndex={-1}
-      />
-
       <div className="w-full rounded-[24px] border-4 border-black/[0.02] dark:border-white/[0.02]">
         <PromptInput
           className="rounded-[24px] border border-black/[0.08] bg-background/75 p-4 backdrop-blur-sm transition-all duration-200 dark:border-white/[0.08]"
@@ -257,39 +143,6 @@ function PureMultimodalInput({
             }
           }}
         >
-          {(attachments.length > 0 || uploadQueue.length > 0) && (
-            <div
-              data-testid="attachments-preview"
-              className="flex flex-row items-end gap-2 overflow-x-scroll"
-            >
-              {attachments.map((attachment) => (
-                <PreviewAttachment
-                  key={attachment.url}
-                  attachment={attachment}
-                  onRemove={() => {
-                    setAttachments((currentAttachments) =>
-                      currentAttachments.filter((a) => a.url !== attachment.url),
-                    );
-                    if (fileInputRef.current) {
-                      fileInputRef.current.value = '';
-                    }
-                  }}
-                />
-              ))}
-
-              {uploadQueue.map((filename) => (
-                <PreviewAttachment
-                  key={filename}
-                  attachment={{
-                    url: '',
-                    name: filename,
-                    contentType: '',
-                  }}
-                  isUploading={true}
-                />
-              ))}
-            </div>
-          )}
           <div className="flex flex-row items-start gap-1 sm:gap-2">
             <PromptInputTextarea
               data-testid="multimodal-input"
@@ -315,7 +168,7 @@ function PureMultimodalInput({
                 data-testid="send-button"
                 status={status}
                 variant="tertiary"
-                disabled={!input.trim() || uploadQueue.length > 0}
+                disabled={!input.trim()}
                 className="size-8 rounded-full bg-secondary hover:bg-action-tertiary-background-hover text-foreground transition-colors duration-200 disabled:opacity-50 disabled:text-muted-foreground"
               >
                 <DbIcon icon={ArrowUpIcon} className="size-4" />
@@ -323,22 +176,19 @@ function PureMultimodalInput({
             )}
           </PromptInputToolbar>
         </PromptInput>
-
       </div>
 
       <p className="-mt-2 text-center text-sm text-muted-foreground">
         Always review the accuracy of responses.
       </p>
 
-      {messages.length === 0 &&
-        attachments.length === 0 &&
-        uploadQueue.length === 0 && (
-          <SuggestedActions
-            sendMessage={sendMessage}
-            chatId={chatId}
-            selectedVisibilityType={selectedVisibilityType}
-          />
-        )}
+      {messages.length === 0 && (
+        <SuggestedActions
+          sendMessage={sendMessage}
+          chatId={chatId}
+          selectedVisibilityType={selectedVisibilityType}
+        />
+      )}
     </div>
   );
 }
@@ -348,7 +198,6 @@ export const MultimodalInput = memo(
   (prevProps, nextProps) => {
     if (prevProps.input !== nextProps.input) return false;
     if (prevProps.status !== nextProps.status) return false;
-    if (!equal(prevProps.attachments, nextProps.attachments)) return false;
     if (prevProps.selectedVisibilityType !== nextProps.selectedVisibilityType)
       return false;
 

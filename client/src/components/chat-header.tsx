@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { SidebarToggle } from '@/components/sidebar-toggle';
 import { Button } from '@/components/ui/button';
 import { MessageSquareOff, TriangleAlert } from 'lucide-react';
-import { useConfig } from '@/hooks/use-config';
+import { useAppConfig } from '@/contexts/AppConfigContext';
 import {
   Tooltip,
   TooltipContent,
@@ -47,7 +47,7 @@ function OboScopeBanner({ missingScopes }: { missingScopes: string[] }) {
 
 export function ChatHeader({ title, empty, isLoadingTitle }: { title?: string, empty?: boolean, isLoadingTitle?: boolean }) {
   const navigate = useNavigate();
-  const { chatHistoryEnabled, feedbackEnabled, oboMissingScopes } = useConfig();
+  const { chatHistoryEnabled, feedbackEnabled, oboMissingScopes } = useAppConfig();
 
   return (
     <>

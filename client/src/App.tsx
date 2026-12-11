@@ -2,7 +2,6 @@ import { Routes, Route } from 'react-router-dom';
 import { ThemeProvider } from '@/components/theme-provider';
 import { SessionProvider } from '@/contexts/SessionContext';
 import { AppConfigProvider } from '@/contexts/AppConfigContext';
-import { DataStreamProvider } from '@/components/data-stream-provider';
 import { Toaster } from 'sonner';
 import RootLayout from '@/layouts/RootLayout';
 import ChatLayout from '@/layouts/ChatLayout';
@@ -19,17 +18,17 @@ function App() {
     >
       <SessionProvider>
         <AppConfigProvider>
-          <DataStreamProvider>
-            <Toaster position="top-center" />
-            <Routes>
-              <Route path="/" element={<RootLayout />}>
-                <Route element={<ChatLayout />}>
-                  <Route index element={<NewChatPage />} />
-                  <Route path="chat/:id" element={<ChatPage />} />
-                </Route>
+          {/* Oxygen (ISS-11): DataStreamProvider used to wrap these; unused,
+              see components/data-stream-provider.tsx. */}
+          <Toaster position="top-center" />
+          <Routes>
+            <Route path="/" element={<RootLayout />}>
+              <Route element={<ChatLayout />}>
+                <Route index element={<NewChatPage />} />
+                <Route path="chat/:id" element={<ChatPage />} />
               </Route>
-            </Routes>
-          </DataStreamProvider>
+            </Route>
+          </Routes>
         </AppConfigProvider>
       </SessionProvider>
     </ThemeProvider>

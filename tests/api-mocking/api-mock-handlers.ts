@@ -310,6 +310,22 @@ export const handlers = [
       return new HttpResponse(null, { status: 500 });
     }
 
+    // Oxygen: same form, but the stream goes on ~2 s after the line, so a
+    // test can see the placeholder shown while the reply is still streaming.
+    if (isStreaming && inputContains(body, 'trigger slow choice form')) {
+      return createMockStreamResponse(
+        mockResponsesApiMultiDeltaTextStream(
+          [
+            'Pick one:\n',
+            '[[choices:{"groups":[{"id":"demo","label":"Pick a demo",',
+            '"options":["P18-49","P2+"]}],"submit":"Start"}]]',
+            ...Array.from({ length: 20 }, () => ' '),
+          ],
+          streamTraceId,
+        ),
+      );
+    }
+
     // Oxygen: reply ending with a [[choices:...]] line → ChoiceForm renders
     if (isStreaming && inputContains(body, 'trigger choice form')) {
       return createMockStreamResponse(
@@ -321,6 +337,15 @@ export const handlers = [
           ],
           streamTraceId,
         ),
+      );
+    }
+
+    // Oxygen: a long reply (~3 s at 100 ms per chunk) so a test can press Stop
+    // while it streams. It ends with "END" so a test can tell it finished.
+    if (isStreaming && inputContains(body, 'slow answer')) {
+      const words = Array.from({ length: 29 }, (_, i) => `word${i + 1} `);
+      return createMockStreamResponse(
+        mockResponsesApiMultiDeltaTextStream([...words, 'END'], streamTraceId),
       );
     }
 

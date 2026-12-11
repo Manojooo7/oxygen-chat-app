@@ -10,7 +10,7 @@ type ClientUser = {
 };
 import { toast } from 'sonner';
 import { motion } from 'framer-motion';
-import { useConfig } from '@/hooks/use-config';
+import { useAppConfig } from '@/contexts/AppConfigContext';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -102,7 +102,7 @@ export function getChatHistoryPaginationKey(
 export function SidebarHistory({ user }: { user?: ClientUser | null }) {
   const { setOpenMobile } = useSidebar();
   const { id: routeId } = useParams();
-  const { chatHistoryEnabled } = useConfig();
+  const { chatHistoryEnabled } = useAppConfig();
 
   const {
     data: paginatedChatHistories,

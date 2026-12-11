@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -25,6 +25,9 @@ const START = '[[choices:';
  * This splits that line from the visible text. While the line is still
  * streaming in (no closing brackets yet) it is hidden, so no raw code shows.
  */
+// True once the reply has started its [[choices: line (complete or not).
+export const hasChoices = (raw: string) => raw.includes(START);
+
 export function extractChoices(raw: string): {
   text: string;
   spec: ChoiceSpec | null;
@@ -56,6 +59,8 @@ function isChoiceSpec(v: unknown): v is ChoiceSpec {
     isOptStr(s.submit) &&
     Array.isArray(s.groups) &&
     s.groups.length > 0 &&
+    // Answers and selections are keyed by group id, so ids must be unique.
+    new Set(s.groups.map((g) => g?.id)).size === s.groups.length &&
     s.groups.every(
       (g) =>
         typeof g === 'object' &&
@@ -88,6 +93,9 @@ export function ChoiceForm({
   );
   const [extra, setExtra] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
+  // Radio names must be unique per form (ISS-22): two forms with a group
+  // "demo" would otherwise share one radio group on the page.
+  const formId = useId();
   const locked = disabled || sent;
   // Re-enabled after a failed send (ISS-08): allow another submit, keeping
   // the selections in `values` / `extra`.
@@ -116,11 +124,12 @@ export function ChoiceForm({
         <fieldset key={g.id} className="flex flex-col gap-2" disabled={locked}>
           <legend className="font-medium text-sm">{g.label}</legend>
           <div className="flex flex-wrap gap-2">
-            {g.options.map((opt) => {
+            {g.options.map((opt, i) => {
               const checked = values[g.id] === opt;
               return (
                 <label
-                  key={opt}
+                  // The model may repeat an option label.
+                  key={`${i}-${opt}`}
                   className={cn(
                     'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm',
                     checked
@@ -131,7 +140,7 @@ export function ChoiceForm({
                 >
                   <input
                     type="radio"
-                    name={g.id}
+                    name={`${formId}-${g.id}`}
                     value={opt}
                     checked={checked}
                     onChange={() =>

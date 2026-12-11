@@ -37,6 +37,7 @@ test.describe('extractChoices', () => {
     ['no groups', {}],
     ['spec is null', null],
     ['non-string submit', { groups: [GROUP], submit: 1 }],
+    ['repeated group id', { groups: [GROUP, GROUP] }],
   ] as const) {
     test(`malformed spec (${name}): no spec`, () => {
       expect(extractChoices(`Hi ${line(spec)}`).spec).toBeNull();

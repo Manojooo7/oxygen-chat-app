@@ -74,6 +74,11 @@ const activeRequests = new Map<
   string,
   { controller: AbortController; userId: string }
 >();
+// A Stop that arrives while the request is still setting up (access check, DB
+// loads and saves) finds nothing in activeRequests. Remember it briefly so the
+// request ends before calling the agent.
+const earlyStops = new Map<string, { userId: string; at: number }>();
+const EARLY_STOP_TTL_MS = 60_000;
 // Apply auth middleware to all chat routes
 chatRouter.use(authMiddleware);
 
@@ -84,6 +89,7 @@ chatRouter.use(authMiddleware);
  * Streaming continues normally, but no chat/message persistence occurs.
  */
 chatRouter.post('/', requireAuth, async (req: Request, res: Response) => {
+  const requestStartedAt = Date.now();
   const dbAvailable = isDatabaseAvailable();
   if (!dbAvailable) {
     console.log('[Chat] Running in ephemeral mode - no persistence');
@@ -266,6 +272,18 @@ chatRouter.post('/', requireAuth, async (req: Request, res: Response) => {
         : {}),
     };
 
+    // The user pressed Stop during setup: don't call the agent (ISS-10).
+    const earlyStop = earlyStops.get(id);
+    if (earlyStop) {
+      earlyStops.delete(id);
+      if (
+        earlyStop.userId === session.user.id &&
+        earlyStop.at >= requestStartedAt
+      ) {
+        return res.status(204).end();
+      }
+    }
+
     const abortController = new AbortController();
     activeRequests.set(id, {
       controller: abortController,
@@ -437,9 +455,17 @@ chatRouter.post('/', requireAuth, async (req: Request, res: Response) => {
 chatRouter.post('/:id/stop', requireAuth, (req: Request, res: Response) => {
   const id = getIdFromRequest(req);
   const active = id ? activeRequests.get(id) : undefined;
-  if (id && active && active.userId === req.session?.user.id) {
+  const userId = req.session?.user.id;
+  if (id && active && active.userId === userId) {
     active.controller.abort();
     activeRequests.delete(id);
+  } else if (id && !active && userId) {
+    // Not registered yet: the request may still be setting up.
+    const now = Date.now();
+    for (const [key, stop] of earlyStops) {
+      if (now - stop.at > EARLY_STOP_TTL_MS) earlyStops.delete(key);
+    }
+    earlyStops.set(id, { userId, at: now });
   }
   return res.status(204).end();
 });
