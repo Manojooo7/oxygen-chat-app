@@ -7,7 +7,6 @@ import { fetchWithErrorHandlers, generateUUID } from '@/lib/utils';
 import { MultimodalInput } from './multimodal-input';
 import { Messages } from './messages';
 import type {
-  Attachment,
   ChatMessage,
   FeedbackMap,
   VisibilityType,
@@ -328,8 +327,6 @@ export function Chat({
     }
   }, [query, sendMessage, hasAppendedQuery, id, chatHistoryEnabled]);
 
-  const [attachments, setAttachments] = useState<Array<Attachment>>([]);
-
   const inputElement = (
     <MultimodalInput
       chatId={id}
@@ -337,8 +334,6 @@ export function Chat({
       setInput={setInput}
       status={status}
       stop={stop}
-      attachments={attachments}
-      setAttachments={setAttachments}
       messages={messages}
       setMessages={setMessages}
       sendMessage={sendMessage}
