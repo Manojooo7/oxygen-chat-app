@@ -102,4 +102,25 @@ test.describe('Oxygen ChoiceForm', () => {
     await expect(users.last()).toContainText('Pick a demo P2+');
     await expect(page.getByText('Pick a demo P18-49')).toHaveCount(0);
   });
+
+  test('two forms on the page keep separate selections (ISS-22)', async ({
+    page,
+  }) => {
+    const chatPage = new ChatPage(page);
+    await chatPage.createNewChat();
+    await chatPage.sendUserMessage('Trigger choice form');
+    await chatPage.isGenerationComplete();
+    await chatPage.sendUserMessage('Trigger choice form');
+    await chatPage.isGenerationComplete();
+
+    const forms = page.getByTestId('choice-form');
+    await expect(forms).toHaveCount(2);
+    await expect(forms.first().getByLabel('P18-49')).toBeChecked();
+
+    // Both forms have a group "demo"; picking in the new one must not
+    // clear the old one's selection.
+    await forms.last().getByLabel('P2+').check();
+    await expect(forms.last().getByLabel('P2+')).toBeChecked();
+    await expect(forms.first().getByLabel('P18-49')).toBeChecked();
+  });
 });
