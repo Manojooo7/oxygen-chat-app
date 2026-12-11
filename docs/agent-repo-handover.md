@@ -140,7 +140,7 @@ Run it at http://localhost:8000 (locally) or on the deployed dev app.
 
 - Client type-check passes.
 - Playwright, with the mocked agent: **118 passed, 10 skipped**. Of the remaining two:
-  - `routes/chat.test.ts`, "Ada can invoke chat generation", **also fails at `v1.0.0`**. The template's expected stream doesn't include the `data-traceId` line the mock now sends. It is test-only and not from the Oxygen changes; it will be fixed in the next release.
+  - `routes/chat.test.ts`, "Ada can invoke chat generation", **also fails at `v1.0.0`**. The template's test fixture expects a `finish` part that the template's server doesn't send (`sendFinish: false`). It is test-only and not from the Oxygen changes. The fixture is fixed on branch `chore/housekeeping`, for the next release.
   - `routes/token-forwarding.test.ts` is flaky under parallel load and passes on its own.
 - Manual tests on Windows against the real agent, with Lakebase and MLflow on:
   - every item in the checklist above;
@@ -155,7 +155,7 @@ Run it at http://localhost:8000 (locally) or on the deployed dev app.
 | Port | Express listens on `CHAT_APP_PORT` (3000) in production |
 | Routes | The agent proxies only `/`, `/favicon.ico`, `/ping`, `/assets/*`, `/api/*` and `/chat/*` to :3000. It serves `/report/*` itself |
 | Start | `npm install` → `npm run build` → `npm run start` (the build also runs `tsc --noEmit`) |
-| ChoiceForm | The agent writes `[[choices:{json}]]` in its text, and the UI renders it as the form. Malformed specs are ignored (no form is shown) |
+| ChoiceForm | The agent writes `[[choices:{json}]]` in its text, and the UI renders it as the form. Malformed specs are ignored (no form is shown). This branch also draws the form from a `show_choices` tool call (ISS-16) |
 | Stop | The Stop button calls `POST /api/chat/:id/stop` (covered by the `/api/*` rule), which aborts the UI's request to `/invocations` (ISS-10) |
 | Conversation id | The UI sends the chat id to the agent in the `CONTEXT_HEADER_CONVERSATION_ID` header |
 
@@ -183,11 +183,13 @@ Questions:
 ### ISS-06: long deck steps cut off at ~300 s, High
 
 What we found:
-- The 300 s limit is **not set** in the agent code or in ours, so it is most likely the Databricks Apps proxy (please confirm).
+- **We have no evidence of the cutoff yet.** The claim comes only from the tracker (finding F24 in the technical assessment). Our local decks always finished, but a local run has no Databricks proxy in front of it, so that proves nothing either way.
+- The 300 s limit is **not set** in the agent code or in ours. If it exists, it is most likely the Databricks Apps proxy (please confirm).
 - The agent's own limits are lower: model calls `timeout=240s` (`agent.py:998`), MCP session `240s` (`agent.py:4255`), SQL waits `50s` with retries (`agent.py:410`).
 - A whole deck is **one** request that streams for several minutes.
 
 Questions:
+0. What evidence is behind F24 (an error, a log, a specific deck)? If there is none, please time a large deck on the deployed app (long date range, several demos). A stop at about 5 minutes with "Response interrupted" is the proof.
 1. Where exactly is the 300 s limit (Databricks Apps proxy, load balancer, other), and is it a **total** request time or an **idle** time with no bytes sent?
 2. If it is idle time: can the agent send keep-alive or progress events during long tools (e.g. every 15–30 s while a Nielsen query or chart render runs)? The UI can show progress text once such events exist (the second half of ISS-09).
 3. If it is total time: can it be raised for this app, or should a deck be split into several shorter requests (e.g. one per section)?
@@ -223,18 +225,39 @@ Questions:
 2. If not: may we shorten old tool outputs on our side using exactly your `_shrink_old_outputs` rule (same tools, older than the last user message, cut to 300 characters)? The agent would lose nothing it does not already drop. If yes, please tell us whenever that rule changes.
 3. Has a long deck in production ever hit a request-size limit?
 
-### ISS-16: ChoiceForm as a structured stream part, Medium
+### ISS-16: ChoiceForm as a `show_choices` tool call, Medium
 
 Today the model writes `[[choices:{json}]]` in its text, and the UI parses it out. Since `v1.0.0` a malformed spec can't break the page, but then no form appears. Partial lines while streaming and `]]` inside the JSON (ISS-22) are further edge cases.
 
-Proposal: the agent emits the form as a separate, typed stream part (e.g. `data-choices`), built by code rather than written by the model. The UI renders it directly and keeps supporting the text format during the switch.
+Proposal: the model calls a function tool, `show_choices(spec)`, with the same JSON as its arguments. It reaches the UI like any other tool call, with no new stream format.
+
+What the agent changes:
+1. Add a `show_choices` function tool whose argument is a Pydantic `ChoiceSpec` (groups with id, label and options, optionally default, textWhen and textPlaceholder; an optional submit label). A bad spec is then rejected in the agent, and the model can retry.
+2. End the turn right after it, e.g. `tool_use_behavior=StopAtTools(stop_at_tool_names=["show_choices"])`. Without this, the agent loop carries on and may continue the deck without waiting for the user's choice.
+3. In `system_prompt.py`, change lines 104, 382 and 419 from "print `[[choices:`" to "call `show_choices`".
+
+UI side: **done and tested on this branch** (`feature/show-choices-tool`). A fake agent sends a real-format `show_choices` call, and the e2e test checks that the form appears with no tool card and that the answer is sent. The text format keeps working, so either side can ship first. This branch is merged once the agent side is confirmed. Full detail with payloads: `docs/iss-16-choiceform-structure.md`.
 
 Questions:
-1. Is the agent team open to this, and can the OpenAI Agents SDK stream a custom data part through `/invocations`?
-2. Who would own the agent side, and when?
+1. Is the agent team OK with this approach?
+2. Who owns the agent side, and when?
 
 ### ISS-18: a refresh during a running deck, Medium
 
 With the database, finished chats survive a refresh. A deck **in progress** survives only while the UI server process lives: it is saved when the reply finishes, and resuming reads the server's in-memory stream cache. A restart or redeploy mid-deck loses the running reply. The agent may still finish and save sections in the report session.
 
-Question: is that acceptable, or should a running deck survive a restart? That would need the agent to expose the session's progress so the UI can pick it up again.
+Options, cheapest first:
+
+| Option | Who | Notes |
+|---|---|---|
+| 1. Accept it | Nobody | Restarts mid-deck are rare, and Retry exists. The agent counts the sections already saved (prompt rule 5.1.4), so Retry may continue the deck. It can't if the report session was created inside the lost reply, because its `session_id` is lost too |
+| 2. Save the unfinished reply every few seconds | UI | After a restart the user sees what was generated, including the `session_id`, so Retry can continue |
+| 3. The agent exposes the deck's progress, e.g. `GET /report/<session_id>/status` | Both | The UI shows "3 of 3 sections saved" and offers to continue |
+| 4. Keep the stream outside server memory (e.g. Redis) | UI + platform | Survives restarts and supports several instances. Heavy for a rare event |
+
+Our plan: start with option 1 and test it (restart the UI server mid-deck, click Retry, see whether the deck continues). If it starts over, option 2 is the smallest fix on our side.
+
+Questions:
+1. Is losing a running deck on a restart acceptable?
+2. If not, can the agent expose the session's progress (option 3)?
+3. What does the agent do when our connection is cut mid-deck: stop, or finish some steps anyway?
