@@ -11,7 +11,6 @@ import equal from 'fast-deep-equal';
 import type { UseChatHelpers } from '@ai-sdk/react';
 import { useMessages } from '@/hooks/use-messages';
 import type { ChatMessage, FeedbackMap } from '@chat-template/core';
-import { useDataStream } from './data-stream-provider';
 import { Conversation, ConversationContent } from './elements/conversation';
 import { ArrowDownIcon } from 'lucide-react';
 
@@ -84,7 +83,8 @@ function PureMessages({
     status,
   });
 
-  useDataStream();
+  // Oxygen (ISS-11): a useDataStream() call was here (unused; it re-rendered
+  // the list per data part). See components/data-stream-provider.tsx.
 
   // Oxygen: follow new output. Stay at the bottom unless the user scrolls up.
   const oxyStick = useRef(true);

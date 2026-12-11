@@ -1,4 +1,4 @@
-import type { DataUIPart, LanguageModelUsage, UIMessageChunk } from 'ai';
+import type { LanguageModelUsage, UIMessageChunk } from 'ai';
 import { useChat } from '@ai-sdk/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSWRConfig } from 'swr';
@@ -9,7 +9,6 @@ import { Messages } from './messages';
 import type {
   Attachment,
   ChatMessage,
-  CustomUIDataTypes,
   FeedbackMap,
   VisibilityType,
 } from '@chat-template/core';
@@ -19,7 +18,6 @@ import { toast } from './toast';
 import { useSearchParams } from 'react-router-dom';
 import { useChatVisibility } from '@/hooks/use-chat-visibility';
 import { ChatSDKError } from '@chat-template/core/errors';
-import { useDataStream } from './data-stream-provider';
 import { isCredentialErrorMessage } from '@/lib/oauth-error-utils';
 import { ChatTransport } from '../lib/ChatTransport';
 import type { ClientSession } from '@chat-template/auth';
@@ -66,7 +64,6 @@ export function Chat({
   });
 
   const { mutate } = useSWRConfig();
-  const { setDataStream } = useDataStream();
   const { chatHistoryEnabled } = useAppConfig();
 
   const [input, setInput] = useState<string>('');
@@ -193,9 +190,8 @@ export function Chat({
       },
     }),
     onData: (dataPart) => {
-      setDataStream((ds) =>
-        ds ? [...ds, dataPart as DataUIPart<CustomUIDataTypes>] : [],
-      );
+      // Oxygen (ISS-11): data parts used to be copied into DataStreamProvider
+      // too; nothing read them. See components/data-stream-provider.tsx.
       if (dataPart.type === 'data-usage') {
         setUsage(dataPart.data as LanguageModelUsage);
       }

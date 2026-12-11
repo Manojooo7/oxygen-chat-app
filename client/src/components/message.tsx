@@ -26,7 +26,6 @@ import { MessageReasoning } from './message-reasoning';
 import { Shimmer } from './ui/shimmer';
 import type { UseChatHelpers } from '@ai-sdk/react';
 import type { ChatMessage, Feedback } from '@chat-template/core';
-import { useDataStream } from './data-stream-provider';
 import {
   createMessagePartSegments,
   formatNamePart,
@@ -100,7 +99,9 @@ const PurePreviewMessage = ({
     [message.parts],
   );
 
-  useDataStream();
+  // Oxygen (ISS-11): a useDataStream() call was here. It subscribed every
+  // message to the unused data stream and re-rendered them all per data part.
+  // See components/data-stream-provider.tsx.
 
   const partSegments = React.useMemo(
     /**
