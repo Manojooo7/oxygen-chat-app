@@ -242,6 +242,16 @@ Files: `choice-form.tsx` and `message.tsx`, on branch `feature/show-choices-tool
 
 ---
 
+### The message box draft is kept per chat
+
+File: `client/src/components/multimodal-input.tsx`.
+
+**What:** the draft is saved in `localStorage` under `input:<chatId>` instead of the template's single `input` key.
+
+**Why:** every chat and every tab shared one draft, and `useLocalStorage` syncs it across tabs. Text typed in one chat appeared in another chat's empty box and could be sent from the wrong chat. The plain template has the same bug.
+
+**Trade-off:** a new chat gets a new id on each page load, so a draft typed on the home page no longer survives a reload. Each chat leaves one small key in `localStorage`, emptied when its message is sent.
+
 ## Backend (`server/`)
 
 ### Interrupted answers are reported to the browser (ISS-05)

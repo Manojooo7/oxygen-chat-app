@@ -73,7 +73,9 @@ function PureMultimodalInput({
   }, []);
 
   const [localStorageInput, setLocalStorageInput] = useLocalStorage(
-    'input',
+    // One draft per chat. A shared key let a draft typed in one chat or tab
+    // appear in every other chat's box (template bug).
+    `input:${chatId}`,
     '',
   );
 
